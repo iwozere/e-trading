@@ -38,6 +38,12 @@ Output in `results/event_bench/<run_id>/`: `events.parquet` (one row per event, 
 ```
 Writes `portfolio_<setup>/report.md` and `daily.parquet` into the run directory.
 
+```bash
+# earnings-call text-change setups (features cached once per vintage, ~10 min the first time)
+.venv/Scripts/python.exe src/ml/research/event_bench/jobs/run_transcripts.py --run-dir results/event_bench/<id>
+```
+Writes `report_transcripts.md` and `events_transcripts.parquet` (train + upper bound only).
+
 ## Integration
 - `src.data.fmp_pipeline` — vintage reader (`FmpStore`)
 - `src.ml.pipeline.p24_falling_knife` — daily bar preparation, universe/eligibility, cost model, bootstrap statistics

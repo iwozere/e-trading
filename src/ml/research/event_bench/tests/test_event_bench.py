@@ -31,7 +31,21 @@ from src.ml.research.event_bench.config import (  # noqa: E402
 from src.ml.research.event_bench.earnings_setups import earnings_rows, price_features, t3_entry  # noqa: E402
 from src.ml.research.event_bench.fundamentals import dedupe_dates, reshe_asof, surprise  # noqa: E402
 from src.ml.research.event_bench.portfolio import OpenLots, PriceSeries, lot_returns, relative, slot_book, summarize  # noqa: E402
-from src.ml.research.event_bench.report import FROZEN_HOLDOUT, earnings_setups, holdout_setups, select, setup_table  # noqa: E402
+from src.ml.research.event_bench.report import (  # noqa: E402
+    FROZEN_HOLDOUT,
+    earnings_setups,
+    holdout_setups,
+    select,
+    setup_table,
+    transcript_setups,
+)
+from src.ml.research.event_bench.transcripts import (  # noqa: E402
+    TranscriptParams,
+    clean_text,
+    match_calls,
+    security_features,
+    trailing_quintiles,
+)
 from src.ml.research.event_bench.returns import (  # noqa: E402
     all_forward_returns,
     cost_fraction,
@@ -282,3 +296,53 @@ def test_summarize_and_relative() -> None:
     assert stats["max_dd"] == pytest.approx(-0.2)
     same = relative(ret, ret)
     assert same["active"] == pytest.approx(0.0) and same["beta"] == pytest.approx(1.0)
+
+
+def _call_text(words: str, n: int = 600) -> str:
+    return "Operator: welcome.\nJane Doe: " + " ".join([words] * (n // max(1, len(words.split()))))
+
+
+def test_security_features_similarity_and_habit() -> None:
+    params = TranscriptParams(min_words=50, habit_calls=2)
+    dates = pd.to_datetime(["2022-02-01", "2022-05-01", "2022-08-01", "2022-11-01", "2023-02-01"])
+    texts = [_call_text("revenue growth margin strong demand")] * 4 + [_call_text("impairment lawsuit restructuring weak")]
+    group = pd.DataFrame({"security_id": 7, "date": dates, "content": texts})
+    rows = pd.DataFrame(security_features(group, params))
+    assert np.isnan(rows["sim_prev"].iloc[0])
+    assert rows["sim_prev"].iloc[1] == pytest.approx(1.0)
+    assert rows["sim_prev"].iloc[4] == pytest.approx(0.0, abs=1e-3)   # only the operator greeting is shared
+    assert rows["sim_yoy"].iloc[4] == pytest.approx(0.0, abs=1e-3)    # vs 2022-02-01
+    assert rows["dsim"].iloc[4] == pytest.approx(-1.0, abs=1e-3)      # habit = mean of two 1.0 similarities
+    assert np.isnan(rows["sim_yoy"].iloc[1])
+
+
+def test_security_features_skip_stubs_and_strip_speakers() -> None:
+    assert clean_text("Operator: hello\nJohn Smith: margins") == "hello\nmargins"
+    group = pd.DataFrame({"security_id": 7, "date": pd.to_datetime(["2022-02-01"]), "content": ["too short"]})
+    assert security_features(group, TranscriptParams()) == []
+
+
+def test_match_calls_point_in_time() -> None:
+    events = pd.DataFrame({"security_id": [7, 7], "report_date": [date(2022, 5, 2), date(2022, 8, 1)],
+                           "signal_date": [date(2022, 5, 3), date(2022, 8, 2)]})
+    features = pd.DataFrame({"security_id": [7, 7], "date": pd.to_datetime(["2022-05-03", "2022-08-04"]),
+                             "n_words": [900, 900], "sim_prev": [0.8, 0.7], "prev_gap_days": [90.0, 93.0],
+                             "sim_yoy": [np.nan, np.nan], "dsim": [np.nan, np.nan]})
+    out = match_calls(events, features)
+    assert out["sim_prev"].iloc[0] == pytest.approx(0.8)
+    assert np.isnan(out["sim_prev"].iloc[1])  # call after the signal date: not usable
+
+
+def test_trailing_quintiles_use_only_earlier_quarters() -> None:
+    history = pd.DataFrame({"date": pd.to_datetime(["2022-02-15"] * 200), "sim_prev": np.linspace(0.0, 1.0, 200)})
+    event_dates = pd.Series(pd.to_datetime(["2022-05-10", "2022-05-10", "2022-02-20"]))
+    values = pd.Series([0.05, 0.95, 0.5])
+    q = trailing_quintiles(history, "sim_prev", event_dates, values, lookback_quarters=4)
+    assert q.iloc[0] == 1.0 and q.iloc[1] == 5.0
+    assert np.isnan(q.iloc[2])  # same quarter as the history: no earlier calls
+
+
+def test_transcript_setups_have_controls() -> None:
+    names = {s.name: s for s in transcript_setups()}
+    for setup in names.values():
+        assert setup.control is None or setup.control in names

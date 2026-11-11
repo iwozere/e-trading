@@ -69,6 +69,28 @@ def earnings_setups(params: EarningsParams = EarningsParams()) -> List[Setup]:
     return out
 
 
+def transcript_setups() -> List[Setup]:
+    """
+    Earnings-call text-change setups (``transcripts.py`` features, point-in-time quintiles; 1 = lowest).
+
+    Returns:
+        Setups in report order; every quintile setup is compared with all reports that have a matched call.
+    """
+    def quintile(column: str, value: int) -> Mask:
+        return lambda f: f[column] == value
+
+    out = [
+        Setup("E0_all", KIND_POST, _all, None, "every report, entry d0+2"),
+        Setup("TX_all", KIND_POST, lambda f: f["sim_prev"].notna(), "E0_all", "report with a matched call and a previous call"),
+    ]
+    labels = {"sim_prev": "similarity to the previous call", "sim_yoy": "similarity to the call a year earlier",
+              "dsim": "similarity change vs the company's last 4 calls"}
+    for column, label in labels.items():
+        out.append(Setup(f"TX_{column}_q1", KIND_POST, quintile(f"q_{column}", 1), "TX_all", f"lowest quintile of {label} (changers)"))
+        out.append(Setup(f"TX_{column}_q5", KIND_POST, quintile(f"q_{column}", 5), "TX_all", f"highest quintile of {label} (non-changers)"))
+    return out
+
+
 # Frozen on the train period 2026-11-10 (run 20261110-ch12) before the holdout was produced. Holdout tables show only
 # these setups and their controls; the decision horizon is 126 sessions.
 FROZEN_HOLDOUT = ("R_up_brk", "E0_all+RESHE", "R_up+RESHE", "E0_all+REG")
@@ -208,7 +230,9 @@ def build_report(events: pd.DataFrame, setups: Sequence[Setup], horizons: Sequen
              "CIs: month-block bootstrap; `*` = excludes zero. `diff` = setup minus its control, same months resampled.",
              "", "Setups:", ""]
     parts += [f"- **{s.name}** — {s.note}" for s in setups if "+RESHE" not in s.name]
-    parts += ["- **X+RESHE** — X restricted to RESHE passes (point-in-time filings), compared with X", ""]
+    if any("+RESHE" in s.name for s in setups):
+        parts += ["- **X+RESHE** — X restricted to RESHE passes (point-in-time filings), compared with X"]
+    parts += [""]
     for period in periods:
         scoped = events[events["period"] == period]
         shown = holdout_setups(setups) if period == HOLDOUT else list(setups)

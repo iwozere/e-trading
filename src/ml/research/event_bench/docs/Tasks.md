@@ -22,8 +22,18 @@
   Slot book (40 slots, VT fill, mean 25 held): 2024+ +23.6% CAGR vs VT +18.4% (active +4.7%/yr, t 1.1);
   2012–2021 ≈ RSP/SPY; 2022–2023 +2.1% vs VT 0%. Consistent sign, no period individually significant.
 
+- [x] Earnings-call text-change features without LLM (`run_transcripts.py`, run 20261110-ch12,
+  `report_transcripts.md`; 249k calls, 83–85% of reports matched). 126 sessions, vs all reports with a call:
+  - `TX_sim_prev_q1` (changers): train −3.2% (CI −4.7…−1.4), UB −0.7% (n.s.; −0.3% significant at 5 sessions).
+  - `TX_sim_prev_q5`: train +1.4% (CI +0.3…+2.4), UB +0.6% (CI +0.1…+1.1).
+  - `TX_sim_yoy_q5`: train +2.1% (CI +1.3…+2.9), UB +0.5% (n.s.).
+  - `dsim` (change vs own habit): nothing.
+  Not a size effect: q1→q5 rises within each dollar-volume tercile; OLS with size, reaction and length keeps
+  q1 at −3.3% (train) / −0.8% (UB). Holdout NOT run; candidates to freeze: `TX_sim_prev_q1`, `TX_sim_yoy_q5`.
+
 ### 🚀 PLANNED ENHANCEMENTS
-- [ ] Earnings-call transcript change scores (LLM) as an event feature (idea 1 after ch. 12)
+- [ ] Holdout of the frozen transcript setups (owner decision)
+- [ ] LLM transcript scoring only if the text-change effect survives the holdout
 - [ ] Insider cluster/opportunistic buying events (Form 4)
 - [ ] Book ch. 1 volume breakout, ch. 2 ATR/CMF channel breakout as non-earnings event families
 - [ ] Portfolio-level view (max positions, overlap) for surviving setups

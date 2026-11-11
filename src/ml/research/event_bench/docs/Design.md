@@ -43,6 +43,14 @@ returns on total-return prices (dividends included, unlike the per-trade rows), 
 - **Slot book**: 40 slots, one per symbol; a signal for a held symbol extends the holding, no free slot = skipped,
   idle slots earn VT. One continuous book over all periods, reported by date window.
 
+### Earnings-call text change (`transcripts.py`)
+"Lazy Prices" applied to calls, no LLM. Per call: hashed bag-of-words cosine similarity with the company's previous
+call (`sim_prev`), with the call a year earlier (`sim_yoy`), and `dsim` = `sim_prev` minus the mean of its last four.
+Speaker labels stripped, English stop words dropped. Computed once per vintage (process pool, streamed by security)
+into `results/event_bench/transcripts/features_<vintage>.parquet`. A call joins a report when it is dated −1…+3 days
+from the report and on or before the signal date. Quintiles are point-in-time: cutoffs from the calls of the four
+preceding calendar quarters.
+
 ## Data Flow
 1. Securities: vintage plain US common stocks (P24 `is_common_stock`).
 2. Earnings: `events/earnings` without EPS / weekend / period-end-dated rows, deduped within 20 days.
