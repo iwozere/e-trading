@@ -14,6 +14,9 @@ returns.py                   fixed-horizon open→close returns, costs, suspect 
 fundamentals.py              earnings-date cleaning, point-in-time RESHE
 earnings_setups.py           ch. 12 features per report (+ type-3 rows with their own entry)
 report.py                    setups = named filters on event rows; tables with month-block CIs vs universe and control
+portfolio.py                 calendar-time portfolios of a setup (lots, equal-weight open lots, slot book, statistics)
+portfolio_report.py          Markdown report of the portfolio check
+jobs/run_portfolio.py        CLI: portfolio check of one setup from an existing run
 ```
 
 ### Event rows, not per-setup runs
@@ -30,6 +33,15 @@ left out of the report and of the universe means.
 ### Benchmark
 Equal-weight mean gross forward return of every eligible security entered on the same open. This removes market
 and small-cap beta from event returns. Universe gross vs event net makes `xs` slightly conservative.
+
+### Portfolio check
+Per-trade excess does not show drawdown, concurrency or what a book would earn. `run_portfolio.py` turns every row of
+a setup (and of its control) into a lot: bought at the entry open, held `h` sessions or to the last close, daily
+returns on total-return prices (dividends included, unlike the per-trade rows), costs on entry and exit day. Two views:
+- **Equal weight of open lots**, rebalanced daily, built separately from each signal period's lots, compared with the
+  control's portfolio and with VT/IWM/RSP/SPY on the same days (monthly active return t-stat, daily beta/alpha).
+- **Slot book**: 40 slots, one per symbol; a signal for a held symbol extends the holding, no free slot = skipped,
+  idle slots earn VT. One continuous book over all periods, reported by date window.
 
 ## Data Flow
 1. Securities: vintage plain US common stocks (P24 `is_common_stock`).

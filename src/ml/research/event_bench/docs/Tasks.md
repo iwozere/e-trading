@@ -14,8 +14,15 @@
   - R_up+RESHE failed (+2.7%, CI −7.1…+13.7, n 50); R_up_brk not significant (+2.2%, CI −0.5…+5.5);
     E0_all+REG (RE growth without the equity test) failed (+0.1%) → the equity condition carries the effect.
 
+- [x] Calendar-time portfolio check of E0_all+RESHE (`run_portfolio.py`, report in
+  `20261110-ch12-holdout/portfolio_E0_all_RESHE/`). Equal weight of open lots (~35 open), active return vs the
+  bare-report portfolio: UB +3.8%/yr (t 1.3), train +11%/yr (t 1.6), holdout +22%/yr (t 1.9); holdout CAGR +37% vs
+  bare reports +11%, VT +20%, IWM +15%; beta 0.8–1.4, max DD −40% (UB), −28% (train), −22% (holdout).
+  Without the 5 best holdout symbols +30% CAGR, without the 10 best +15% (≈ IWM): the edge sits in ~10 of 76 names.
+  Slot book (40 slots, VT fill, mean 25 held): 2024+ +23.6% CAGR vs VT +18.4% (active +4.7%/yr, t 1.1);
+  2012–2021 ≈ RSP/SPY; 2022–2023 +2.1% vs VT 0%. Consistent sign, no period individually significant.
+
 ### 🚀 PLANNED ENHANCEMENTS
-- [ ] Calendar-time portfolio check of E0_all+RESHE (concurrent positions, drawdown) before any P25 build
 - [ ] Earnings-call transcript change scores (LLM) as an event feature (idea 1 after ch. 12)
 - [ ] Insider cluster/opportunistic buying events (Form 4)
 - [ ] Book ch. 1 volume breakout, ch. 2 ATR/CMF channel breakout as non-earnings event families

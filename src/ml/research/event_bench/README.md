@@ -17,6 +17,8 @@ whether the filters add anything over the raw event.
 - Periods: `upper_bound` 2012–2021 (survivor-biased, information only), `train` 2022–2023, `holdout` 2024+
   (rows produced only with `--holdout`, once, for frozen setups)
 - First setup family: book ch. 12 (RESHE filter + three earnings-report patterns)
+- Calendar-time portfolio check of a setup: equal-weight open lots vs its control and ETFs, plus a slot book in the
+  signal-ledger convention (40 slots, one per symbol, idle slots in VT)
 
 ## Quick Start
 ```bash
@@ -29,6 +31,12 @@ whether the filters add anything over the raw event.
 ```
 Output in `results/event_bench/<run_id>/`: `events.parquet` (one row per event, all features and returns),
 `universe_daily.parquet`, `report.md`, `manifest.json`, `errors.csv`.
+
+```bash
+# calendar-time portfolio check of one setup from an existing run (~2 min)
+.venv/Scripts/python.exe src/ml/research/event_bench/jobs/run_portfolio.py --run-dir results/event_bench/<id> --setup E0_all+RESHE
+```
+Writes `portfolio_<setup>/report.md` and `daily.parquet` into the run directory.
 
 ## Integration
 - `src.data.fmp_pipeline` — vintage reader (`FmpStore`)

@@ -30,6 +30,7 @@ from src.ml.research.event_bench.config import (  # noqa: E402
 )
 from src.ml.research.event_bench.earnings_setups import earnings_rows, price_features, t3_entry  # noqa: E402
 from src.ml.research.event_bench.fundamentals import dedupe_dates, reshe_asof, surprise  # noqa: E402
+from src.ml.research.event_bench.portfolio import OpenLots, PriceSeries, lot_returns, relative, slot_book, summarize  # noqa: E402
 from src.ml.research.event_bench.report import FROZEN_HOLDOUT, earnings_setups, holdout_setups, select, setup_table  # noqa: E402
 from src.ml.research.event_bench.returns import (  # noqa: E402
     all_forward_returns,
@@ -230,3 +231,54 @@ def test_holdout_setups_keep_frozen_and_their_controls() -> None:
     assert set(FROZEN_HOLDOUT) <= set(names)
     assert {"E0_all", "R_up"} <= set(names)  # control chain of R_up+RESHE and R_up_brk
     assert "T3" not in names
+
+
+def _prices(closes: list[float], start: str = "2024-01-02", raw: float = 50.0) -> PriceSeries:
+    index = pd.bdate_range(start, periods=len(closes))
+    close = pd.Series(closes, index=index, dtype=float)
+    return PriceSeries(open=close.shift(1).fillna(close.iloc[0]), close=close, raw_close=pd.Series(raw, index=index))
+
+
+def test_lot_returns_compound_to_net_return() -> None:
+    prices = _prices([10.0, 11.0, 12.0, 13.0])
+    costs = CostModel()
+    lot = lot_returns(prices, prices.close.index[1], 2, costs)
+    assert lot is not None and len(lot) == 2
+    # entry at the open of bar 1 (= 10), exit at the close of bar 2 (= 12), 0.15% per side
+    assert float((1.0 + lot).prod() - 1.0) == pytest.approx(12.0 * 0.9985 / (10.0 * 1.0015) - 1.0)
+    tail = lot_returns(prices, prices.close.index[2], 10, costs)
+    assert tail is not None and len(tail) == 2  # series ends: held to the last bar
+    assert lot_returns(prices, pd.Timestamp("2023-06-01"), 2, costs) is None
+
+
+def test_open_lots_equal_weight_and_trim() -> None:
+    sessions = pd.bdate_range("2024-01-01", periods=6)
+    lots = OpenLots(sessions)
+    lots.add(pd.Series([0.10, 0.10], index=sessions[1:3]))
+    lots.add(pd.Series([-0.10], index=sessions[2:3]))
+    frame = lots.frame()
+    assert list(frame.index) == list(sessions[1:3])
+    assert frame["ret"].tolist() == pytest.approx([0.10, 0.0])
+    assert frame["n_open"].tolist() == [1.0, 2.0]
+
+
+def test_slot_book_cap_extend_and_fill() -> None:
+    a = _prices([10.0] * 10)
+    b = _prices([10.0, 10.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0])
+    sessions = pd.DatetimeIndex(a.close.index)
+    fill = pd.Series(0.01, index=sessions)
+    lots = pd.DataFrame({"security_id": [1, 2, 1], "entry_date": [sessions[1], sessions[2], sessions[4]]})
+    book = slot_book(lots, {1: a, 2: b}, fill, horizon=4, cap=1, costs=NO_COSTS)
+    assert book["taken"].sum() == 1 and book["skipped"].sum() == 1 and book["extended"].sum() == 1
+    assert book["n_held"].tolist()[:7] == [1.0] * 7          # held from bar 1, extended to bar 7
+    assert book["ret"].iloc[0] == pytest.approx(0.0)          # flat stock, slot full
+    assert book["ret"].iloc[7] == pytest.approx(0.01)         # idle slot earns the fill ETF
+
+
+def test_summarize_and_relative() -> None:
+    index = pd.bdate_range("2024-01-01", periods=60)
+    ret = pd.Series(np.where(np.arange(60) == 10, -0.2, 0.01), index=index)
+    stats = summarize(ret)
+    assert stats["max_dd"] == pytest.approx(-0.2)
+    same = relative(ret, ret)
+    assert same["active"] == pytest.approx(0.0) and same["beta"] == pytest.approx(1.0)
