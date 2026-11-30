@@ -795,28 +795,6 @@ class OptimizedDeliveryStatusRepository(DeliveryStatusRepository):
 
         return results
 
-    def get_user_delivery_rates(self, user_id: str, cutoff_date: datetime) -> Dict[str, Any]:
-        """
-        Get delivery rates for a specific user.
-
-        Args:
-            user_id: User ID to analyze
-            cutoff_date: Only include deliveries after this date
-
-        Returns:
-            Dictionary with user delivery statistics
-        """
-        # This would require joining with messages table to get user_id
-        # For now, return placeholder implementation
-        return {
-            "user_id": user_id,
-            "total_messages": 0,
-            "successful_deliveries": 0,
-            "failed_deliveries": 0,
-            "success_rate": 0.0,
-            "avg_response_time_ms": None,
-        }
-
     def get_response_time_data(self, cutoff_date: datetime, channel: Optional[str] = None) -> List[int]:
         """
         Get response time data for analysis.

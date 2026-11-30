@@ -971,18 +971,39 @@ class DeliveryStatusRepository:
             cutoff_date: Only include deliveries after this date
 
         Returns:
-            Dictionary with user delivery statistics
+            Dictionary with user delivery statistics. Deliveries are the per-channel delivery rows of the
+            user's messages (matched on ``Message.recipient_id``); ``success_rate`` is delivered rows over all
+            rows, the same definition as ``get_delivery_rates``. Pending/sent rows count in neither
+            ``successful_deliveries`` nor ``failed_deliveries``.
         """
-        # This would require joining with messages table to get user_id
-        # For now, return placeholder implementation
-        _ = cutoff_date  # accepted for the future real implementation, unused by the placeholder
+        from sqlalchemy import case, func
+
+        delivered = MessageDeliveryStatus.status == DeliveryStatus.DELIVERED.value
+        failed = MessageDeliveryStatus.status.in_([DeliveryStatus.FAILED.value, DeliveryStatus.BOUNCED.value])
+
+        row = (
+            self.session.query(
+                func.count(func.distinct(Message.id)).label("total_messages"),
+                func.count(MessageDeliveryStatus.id).label("total_attempts"),
+                func.sum(case((delivered, 1), else_=0)).label("successful"),
+                func.sum(case((failed, 1), else_=0)).label("failed"),
+                func.avg(case((delivered, MessageDeliveryStatus.response_time_ms), else_=None)).label("avg_response_time"),
+            )
+            .join(Message, Message.id == MessageDeliveryStatus.message_id)
+            .filter(Message.recipient_id == user_id, MessageDeliveryStatus.created_at >= cutoff_date)
+            .one()
+        )
+
+        total_attempts = int(row.total_attempts or 0)
+        successful = int(row.successful or 0)
         return {
             "user_id": user_id,
-            "total_messages": 0,
-            "successful_deliveries": 0,
-            "failed_deliveries": 0,
-            "success_rate": 0.0,
-            "avg_response_time_ms": None,
+            "total_messages": int(row.total_messages or 0),
+            "total_attempts": total_attempts,
+            "successful_deliveries": successful,
+            "failed_deliveries": int(row.failed or 0),
+            "success_rate": successful / total_attempts if total_attempts else 0.0,
+            "avg_response_time_ms": float(row.avg_response_time) if row.avg_response_time is not None else None,
         }
 
     def get_response_time_data(self, cutoff_date: datetime, channel: str | None = None) -> List[int]:

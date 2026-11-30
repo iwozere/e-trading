@@ -46,16 +46,32 @@ class TestRootAndHealthEndpoints:
 
     def test_health_check_endpoint(self, client):
         """The unified health endpoint reports status; the legacy one still reports trading availability."""
-        response = client.get("/api/health")
+        with patch("src.api.health_routes.get_database_service") as mock_db_service:
+            uow = mock_db_service.return_value.uow.return_value.__enter__.return_value
+            uow.s.query.return_value.count.return_value = 7
+            response = client.get("/api/health")
 
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
+        assert data["total_messages"] == 7
         assert "timestamp" in data
 
         legacy = client.get("/api/health/legacy")
         assert legacy.status_code == 200
         assert isinstance(legacy.json()["trading_system_available"], bool)
+
+    def test_health_check_database_down_does_not_leak_error(self, client):
+        """A DB failure reports unhealthy without exposing the driver error (host, user) on the public endpoint."""
+        with patch("src.api.health_routes.get_database_service") as mock_db_service:
+            mock_db_service.return_value.uow.side_effect = RuntimeError('password authentication failed for user "secret_user"')
+            response = client.get("/api/health")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "unhealthy"
+        assert data["database"] == "unavailable"
+        assert "secret_user" not in response.text
 
     def test_test_auth_endpoint_authenticated(self, authenticated_client_admin, mock_admin_user):
         """Test authentication test endpoint with valid user."""

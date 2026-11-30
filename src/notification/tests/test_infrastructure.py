@@ -16,15 +16,38 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.data.db.services.database_service import get_database_service
-from src.notification.logger import setup_logger
-from src.notification.service.config import config
-from src.notification.service.message_queue import MessagePriority, message_queue
-from src.notification.service.processor import message_processor
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from src.data.db.services.database_service import get_database_service  # noqa: E402
+
+# The queue, processor and database service commit through the global DatabaseService, so the module points it
+# at the throwaway PostgreSQL test database (src/data/db/tests/repos/conftest.py) instead of the app database.
+# Otherwise these tests would write to - and the processor would pick up real pending messages from - the dev DB.
+from src.data.db.tests.repos.conftest import _apply_migrations, _db_admin_engine, _test_db_url, engine  # noqa: E402, F401
+from src.notification.logger import setup_logger  # noqa: E402
+from src.notification.service.config import config  # noqa: E402
+from src.notification.service.message_queue import MessagePriority, message_queue  # noqa: E402
+from src.notification.service.processor import message_processor  # noqa: E402
 
 _logger = setup_logger(__name__)
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture(autouse=True)
+def _test_database(engine):  # noqa: F811 - pytest injects the imported fixture by parameter name
+    """Route the global DatabaseService to the test DB; drop the committed message rows afterwards."""
+    db_service = get_database_service()
+    db_service.engine = engine  # type: ignore[attr-defined]
+    db_service.SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)  # type: ignore[attr-defined]
+    try:
+        yield
+    finally:
+        del db_service.engine  # type: ignore[attr-defined]
+        del db_service.SessionLocal  # type: ignore[attr-defined]
+        with engine.begin() as conn:
+            conn.execute(text("TRUNCATE msg_messages CASCADE"))
 
 
 async def test_database_connection():
@@ -127,7 +150,8 @@ async def test_message_processor():
         # Enqueue a test message for processing
         message_data = {
             "message_type": "processor_test",
-            "channels": ["telegram"],
+            # Unregistered channel on purpose: the processor runs for real and must not send to Telegram.
+            "channels": ["infrastructure_test"],
             "content": {"text": "Processor test message"},
             "recipient_id": "test_user",
         }

@@ -22,6 +22,7 @@ import pathlib
 import sys
 import uuid
 from typing import Generator
+from unittest import mock
 from urllib.parse import quote_plus
 
 import pytest
@@ -200,6 +201,19 @@ def _import_all_models() -> None:
         importlib.import_module(f"{models_pkg.__name__}.{module.name}")
 
 
+@contextlib.contextmanager
+def _preserved_logging_config() -> Generator[None, None, None]:
+    """Keep migrations/env.py's ``fileConfig(alembic.ini)`` from reconfiguring logging during the stamp.
+
+    fileConfig closes and replaces the root logger's handlers and disables every logger that already exists, so
+    tests that run after the first DB test would find the app's LOG_CONFIG handlers (e.g. app_errors.log) closed
+    and their loggers silenced. env.py imports fileConfig when alembic runs it, so patching the module attribute
+    covers it.
+    """
+    with mock.patch("logging.config.fileConfig"):
+        yield
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _apply_migrations(engine: Engine, _test_db_url: str):
     """Create the schema from the ORM models, then stamp Alembic at head.
@@ -224,7 +238,8 @@ def _apply_migrations(engine: Engine, _test_db_url: str):
     try:
         cfg = Config(str(REPO_ROOT / "alembic.ini"))
         cfg.set_main_option("verbosity", "0")
-        command.stamp(cfg, "head")
+        with _preserved_logging_config():
+            command.stamp(cfg, "head")
         yield
     finally:
         if old_env is None:

@@ -1,0 +1,65 @@
+name: Tests
+
+# Unit + DB tests for the modules whose suites are kept green: trading, API, notification and the DB layer.
+# DB tests create a throwaway database on the Postgres service below (src/data/db/tests/repos/conftest.py
+# connects through PG_ADMIN_URL, creates e_trading_test_<uuid>, builds the schema and drops it afterwards).
+# No secrets are needed: config/donotshare/.env is not in the repo and every external call is mocked.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PG_ADMIN_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/postgres
+      # Dummy signing key for the API settings; the tests mint and verify their own tokens with it.
+      JWT_SECRET_KEY: ci-only-not-a-secret-0123456789abcdef
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # CPU-only torch keeps the install light (same as the typecheck job).
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
+
+      - name: Run pytest
+        run: >-
+          python -m pytest -q -p no:cacheprovider
+          src/trading src/api src/notification src/data/db/tests

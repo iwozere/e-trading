@@ -23,3 +23,23 @@ def test_discover_builtin_plugins_finds_real_channels() -> None:
 
     for channel in ("email_channel", "sms_channel", "telegram_channel"):
         assert f"src.notification.channels.{channel}" in plugins
+
+
+def test_builtin_channel_name_drops_module_suffix() -> None:
+    """Built-in channels register under the short names the processor looks up."""
+    from src.notification.channels.loader import builtin_channel_name
+
+    assert builtin_channel_name("src.notification.channels.email_channel") == "email"
+    assert builtin_channel_name("src.notification.channels.telegram_channel") == "telegram"
+    assert builtin_channel_name("my_plugin") == "my_plugin"
+
+
+def test_load_all_plugins_registers_short_names() -> None:
+    """email/telegram/sms are resolvable in the registry after loading (processor fallback path)."""
+    from src.notification.channels.base import channel_registry
+
+    loaded = PluginLoader().load_all_plugins()
+
+    for name in ("email", "telegram", "sms"):
+        assert name in loaded
+        assert name in channel_registry.list_channels()

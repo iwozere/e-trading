@@ -18,6 +18,27 @@ from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
 
+_CHANNEL_MODULE_SUFFIX = "_channel"
+
+
+def builtin_channel_name(module_name: str) -> str:
+    """
+    Registry name for a built-in channel module.
+
+    The processor and the database use short channel names ("email", "telegram", "sms"), so the
+    "_channel" suffix of the module file is dropped: src.notification.channels.email_channel -> "email".
+
+    Args:
+        module_name: Full module name, e.g. "src.notification.channels.email_channel".
+
+    Returns:
+        Channel name to register under.
+    """
+    stem = module_name.rsplit(".", 1)[-1]
+    if stem.endswith(_CHANNEL_MODULE_SUFFIX) and stem != _CHANNEL_MODULE_SUFFIX:
+        return stem[: -len(_CHANNEL_MODULE_SUFFIX)]
+    return stem
+
 
 class PluginLoader:
     """
@@ -166,8 +187,7 @@ class PluginLoader:
         for module_name in builtin_plugins:
             channel_class = self.load_plugin_module(module_name)
             if channel_class:
-                # Extract channel name from module name
-                channel_name = module_name.split(".")[-1]
+                channel_name = builtin_channel_name(module_name)
                 if self.register_plugin(channel_name, channel_class):
                     loaded[channel_name] = channel_class
 
@@ -219,9 +239,9 @@ class PluginLoader:
 
             # Try to reload from built-in plugins first
             builtin_plugins = self.discover_builtin_plugins()
-            target_module = f"src.notification.channels.{channel_name}"
+            target_module = next((m for m in builtin_plugins if builtin_channel_name(m) == channel_name), None)
 
-            if target_module in builtin_plugins:
+            if target_module is not None:
                 # Reload the module
                 if target_module in sys.modules:
                     importlib.reload(sys.modules[target_module])

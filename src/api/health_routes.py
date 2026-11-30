@@ -68,12 +68,13 @@ async def health_check():
             "total_messages": message_count,
         }
 
-    except Exception as e:
+    except Exception:
+        # Public endpoint: the exception text (DB host, user, driver errors) goes to the log only.
         _logger.exception("Health check failed:")
         return {
             "status": "unhealthy",
             "timestamp": datetime.now(UTC).isoformat(),
-            "error": str(e),
+            "error": "database check failed",
             "api": "operational",
             "database": "unavailable",
         }

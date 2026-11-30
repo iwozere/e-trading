@@ -48,7 +48,7 @@ async def test_telegram_channel():
             "rate_limit_per_minute": 25,
         }
 
-        channel = channel_registry.get_channel("telegram_channel", config)
+        channel = channel_registry.get_channel("telegram", config)
         print("✓ Telegram channel created and configured")
 
         # Test feature support
@@ -103,7 +103,7 @@ async def test_email_channel():
             "rate_limit_per_minute": 5,
         }
 
-        channel = channel_registry.get_channel("email_channel", config)
+        channel = channel_registry.get_channel("email", config)
         print("✓ Email channel created and configured")
 
         # Test feature support
@@ -157,7 +157,7 @@ async def test_sms_channel():
             "rate_limit_per_minute": 3,
         }
 
-        channel = channel_registry.get_channel("sms_channel", config)
+        channel = channel_registry.get_channel("sms", config)
         print("✓ SMS channel created and configured")
 
         # Test feature support
@@ -245,10 +245,10 @@ async def test_configuration_validation():
 
     test_cases = [
         # Telegram - missing bot_token
-        ("telegram_channel", {"default_chat_id": "123"}, False),
+        ("telegram", {"default_chat_id": "123"}, False),
         # Telegram - invalid parse_mode
         (
-            "telegram_channel",
+            "telegram",
             {
                 "bot_token": "1234567890:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi",
                 "default_chat_id": "123",
@@ -257,10 +257,10 @@ async def test_configuration_validation():
             False,
         ),
         # Email - missing SMTP config
-        ("email_channel", {"from_email": "test@example.com"}, False),
+        ("email", {"from_email": "test@example.com"}, False),
         # Email - invalid email format
         (
-            "email_channel",
+            "email",
             {
                 "smtp_host": "smtp.gmail.com",
                 "smtp_port": 587,
@@ -271,9 +271,9 @@ async def test_configuration_validation():
             False,
         ),
         # SMS - invalid provider
-        ("sms_channel", {"provider": "invalid_provider"}, False),
+        ("sms", {"provider": "invalid_provider"}, False),
         # SMS - missing Twilio credentials
-        ("sms_channel", {"provider": "twilio"}, False),
+        ("sms", {"provider": "twilio"}, False),
     ]
 
     passed = 0
@@ -310,7 +310,7 @@ async def test_plugin_loading():
         print(f"✓ Loaded {len(plugins)} plugins: {list(plugins.keys())}")
 
         # Check expected plugins are loaded
-        expected_plugins = ["telegram_channel", "email_channel", "sms_channel", "test_plugin"]
+        expected_plugins = ["telegram", "email", "sms", "test_plugin"]
         missing_plugins = []
 
         for plugin_name in expected_plugins:

@@ -87,3 +87,47 @@ def test_messages_and_delivery_status(db_session: Session):
 
     stats = deliveries.get_delivery_statistics(days=1)
     assert stats["total_deliveries"] >= 1
+
+
+def test_get_user_delivery_rates_counts_only_that_users_deliveries(db_session: Session):
+    messages = MessageRepository(db_session)
+    deliveries = DeliveryStatusRepository(db_session)
+    now = datetime.now(UTC)
+
+    def _message(recipient: str) -> int:
+        msg = messages.create_message(
+            {
+                "message_type": "info",
+                "channels": ["telegram", "email"],
+                "recipient_id": recipient,
+                "content": {"message": "hello"},
+                "priority": MessagePriority.NORMAL.value,
+                "status": MessageStatus.PENDING.value,
+                "scheduled_for": now,
+            }
+        )
+        return msg.id
+
+    m1, m2, other = _message("rates_user"), _message("rates_user"), _message("someone_else")
+    for message_id, channel, status, ms in [
+        (m1, "telegram", DeliveryStatus.DELIVERED, 100),
+        (m1, "email", DeliveryStatus.FAILED, None),
+        (m2, "telegram", DeliveryStatus.DELIVERED, 300),
+        (m2, "email", DeliveryStatus.PENDING, None),
+        (other, "telegram", DeliveryStatus.BOUNCED, None),
+    ]:
+        deliveries.create_delivery_status({"message_id": message_id, "channel": channel, "status": status.value, "response_time_ms": ms})
+
+    rates = deliveries.get_user_delivery_rates("rates_user", cutoff_date=now - timedelta(hours=1))
+
+    assert rates["total_messages"] == 2
+    assert rates["total_attempts"] == 4
+    assert rates["successful_deliveries"] == 2
+    assert rates["failed_deliveries"] == 1
+    assert rates["success_rate"] == 0.5
+    assert rates["avg_response_time_ms"] == 200.0
+
+    empty = deliveries.get_user_delivery_rates("rates_user", cutoff_date=now + timedelta(hours=1))
+    assert empty["total_messages"] == 0
+    assert empty["success_rate"] == 0.0
+    assert empty["avg_response_time_ms"] is None

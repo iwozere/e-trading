@@ -119,7 +119,8 @@ class ChannelConfig(BaseSettings):
         default_factory=lambda: {
             # SMTP configuration from environment variables
             "smtp_host": os.getenv("SMTP_SERVER", SMTP_SERVER),
-            "smtp_port": int(os.getenv("SMTP_PORT", str(SMTP_PORT))),
+            # donotshare.SMTP_PORT is None when the variable is unset, so fall back to 587 rather than int("None")
+            "smtp_port": int(os.getenv("SMTP_PORT") or SMTP_PORT or 587),
             "smtp_username": os.getenv("SMTP_USER", SMTP_USER),
             "smtp_password": os.getenv("SMTP_PASSWORD", SMTP_PASSWORD),
             "from_email": os.getenv("SMTP_USER", SMTP_USER),
