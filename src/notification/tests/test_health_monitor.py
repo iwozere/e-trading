@@ -9,6 +9,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 # Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -27,6 +29,8 @@ from src.notification.service.health_monitor import (
 )
 
 _logger = setup_logger(__name__)
+
+pytestmark = pytest.mark.asyncio
 
 
 async def test_basic_health_monitoring():
@@ -69,11 +73,11 @@ async def test_basic_health_monitoring():
         print("✓ Both connectivity and response time metrics collected")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Basic health monitoring test failed: {e}")
-        return False
+        raise AssertionError("test_basic_health_monitoring failed; see captured output")
 
 
 async def test_health_threshold_evaluation():
@@ -129,11 +133,11 @@ async def test_health_threshold_evaluation():
             )
 
         print("✓ Response time threshold evaluation works correctly")
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Health threshold evaluation test failed: {e}")
-        return False
+        raise AssertionError("test_health_threshold_evaluation failed; see captured output")
 
 
 async def test_auto_disable_enable():
@@ -162,8 +166,8 @@ async def test_auto_disable_enable():
         # Get initial status
         status = monitor.get_channel_status("auto_test_channel")
         assert status is not None
-        assert status.is_enabled == True
-        assert status.auto_disabled == False
+        assert status.is_enabled is True
+        assert status.auto_disabled is False
         print("✓ Channel initially enabled")
 
         # Simulate failures by injecting bad metrics
@@ -189,8 +193,8 @@ async def test_auto_disable_enable():
         # Check if channel was auto-disabled
         status = monitor.get_channel_status("auto_test_channel")
         assert status is not None
-        assert status.is_enabled == False
-        assert status.auto_disabled == True
+        assert status.is_enabled is False
+        assert status.auto_disabled is True
         print("✓ Channel auto-disabled after consecutive failures")
 
         # Simulate recovery by injecting good metrics
@@ -218,16 +222,16 @@ async def test_auto_disable_enable():
         # Check if channel was auto-enabled
         status = monitor.get_channel_status("auto_test_channel")
         assert status is not None
-        assert status.is_enabled == True
-        assert status.auto_disabled == False
+        assert status.is_enabled is True
+        assert status.auto_disabled is False
         print("✓ Channel auto-enabled after recovery")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Auto disable/enable test failed: {e}")
-        return False
+        raise AssertionError("test_auto_disable_enable failed; see captured output")
 
 
 async def test_manual_disable_enable():
@@ -245,40 +249,40 @@ async def test_manual_disable_enable():
         # Check initial state
         status = monitor.get_channel_status("manual_test_channel")
         assert status is not None
-        assert status.is_enabled == True
+        assert status.is_enabled is True
         print("✓ Channel initially enabled")
 
         # Manually disable
         result = monitor.manually_disable_channel("manual_test_channel", "Testing manual disable")
-        assert result == True
+        assert result is True
 
         status = monitor.get_channel_status("manual_test_channel")
         assert status is not None
-        assert status.is_enabled == False
-        assert status.auto_disabled == False  # Manual, not auto
+        assert status.is_enabled is False
+        assert status.auto_disabled is False  # Manual, not auto
         print("✓ Channel manually disabled")
 
         # Manually enable
         result = monitor.manually_enable_channel("manual_test_channel", "Testing manual enable")
-        assert result == True
+        assert result is True
 
         status = monitor.get_channel_status("manual_test_channel")
         assert status is not None
-        assert status.is_enabled == True
-        assert status.auto_disabled == False
+        assert status.is_enabled is True
+        assert status.auto_disabled is False
         print("✓ Channel manually enabled")
 
         # Test with non-existent channel
         result = monitor.manually_disable_channel("non_existent", "Should fail")
-        assert result == False
+        assert result is False
         print("✓ Manual operations correctly handle non-existent channels")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Manual disable/enable test failed: {e}")
-        return False
+        raise AssertionError("test_manual_disable_enable failed; see captured output")
 
 
 async def test_health_callbacks():
@@ -331,11 +335,11 @@ async def test_health_callbacks():
         print("✓ Health alert callback invoked")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Health callbacks test failed: {e}")
-        return False
+        raise AssertionError("test_health_callbacks failed; see captured output")
 
 
 async def test_health_summary_and_statistics():
@@ -388,11 +392,11 @@ async def test_health_summary_and_statistics():
         print("✓ Individual channel status retrieval works")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Health summary and statistics test failed: {e}")
-        return False
+        raise AssertionError("test_health_summary_and_statistics failed; see captured output")
 
 
 async def test_metric_history_and_trends():
@@ -470,11 +474,11 @@ async def test_metric_history_and_trends():
             print(f"✓ Average response time: {status.average_response_time_ms:.1f}ms")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Metric history and trends test failed: {e}")
-        return False
+        raise AssertionError("test_metric_history_and_trends failed; see captured output")
 
 
 async def test_configuration_presets():
@@ -524,11 +528,11 @@ async def test_configuration_presets():
         assert lenient_status == HealthStatus.HEALTHY
         print("✓ Configuration presets evaluate thresholds differently")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Configuration presets test failed: {e}")
-        return False
+        raise AssertionError("test_configuration_presets failed; see captured output")
 
 
 async def test_channel_management():
@@ -554,7 +558,7 @@ async def test_channel_management():
 
         # Remove a channel
         result = monitor.remove_channel("channel2")
-        assert result == True
+        assert result is True
 
         # Check channel was removed
         all_statuses = monitor.get_all_statuses()
@@ -566,12 +570,12 @@ async def test_channel_management():
 
         # Try to remove non-existent channel
         result = monitor.remove_channel("non_existent")
-        assert result == False
+        assert result is False
         print("✓ Removing non-existent channel handled correctly")
 
         # Reset metrics for remaining channel
         result = monitor.reset_channel_metrics("channel1")
-        assert result == True
+        assert result is True
 
         status = monitor.get_channel_status("channel1")
         assert status is not None
@@ -581,11 +585,11 @@ async def test_channel_management():
         print("✓ Channel metrics reset successfully")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Channel management test failed: {e}")
-        return False
+        raise AssertionError("test_channel_management failed; see captured output")
 
 
 async def test_concurrent_monitoring():
@@ -628,11 +632,11 @@ async def test_concurrent_monitoring():
         print(f"✓ Health summary shows {summary['statistics']['total_checks']} total checks")
 
         await monitor.stop()
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Concurrent monitoring test failed: {e}")
-        return False
+        raise AssertionError("test_concurrent_monitoring failed; see captured output")
 
 
 async def main():
@@ -656,8 +660,8 @@ async def main():
     for test_name, test_func in tests:
         print(f"Running {test_name} test...")
         try:
-            result = await test_func()
-            results.append((test_name, result))
+            await test_func()
+            results.append((test_name, True))
         except Exception as e:
             print(f"✗ {test_name} test crashed: {e}")
             results.append((test_name, False))

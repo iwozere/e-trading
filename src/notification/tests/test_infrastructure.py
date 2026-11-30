@@ -10,6 +10,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 # Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -21,6 +23,8 @@ from src.notification.service.message_queue import MessagePriority, message_queu
 from src.notification.service.processor import message_processor
 
 _logger = setup_logger(__name__)
+
+pytestmark = pytest.mark.asyncio
 
 
 async def test_database_connection():
@@ -60,9 +64,7 @@ async def test_database_connection():
 
     except Exception as e:
         print(f"✗ Database test failed: {e}")
-        return False
-
-    return True
+        raise AssertionError("test_database_connection failed; see captured output")
 
 
 async def test_message_queue():
@@ -92,13 +94,11 @@ async def test_message_queue():
 
         # Test queue statistics
         stats = message_queue.get_queue_stats()
-        print(f"✓ Queue stats: {json.dumps(stats, indent=2)}")
+        print(f"✓ Queue stats: {json.dumps(stats, indent=2, default=str)}")
 
     except Exception as e:
         print(f"✗ Message queue test failed: {e}")
-        return False
-
-    return True
+        raise AssertionError("test_message_queue failed; see captured output")
 
 
 async def test_message_processor():
@@ -118,11 +118,11 @@ async def test_message_processor():
             print("✓ Message processor is running")
         else:
             print("✗ Message processor is not running")
-            return False
+            raise AssertionError("test_message_processor failed; see captured output")
 
         # Get processor statistics
         stats = message_processor.get_stats()
-        print(f"✓ Processor stats: {json.dumps(stats, indent=2)}")
+        print(f"✓ Processor stats: {json.dumps(stats, indent=2, default=str)}")
 
         # Enqueue a test message for processing
         message_data = {
@@ -141,7 +141,7 @@ async def test_message_processor():
 
         # Check updated stats
         updated_stats = message_processor.get_stats()
-        print(f"✓ Updated processor stats: {json.dumps(updated_stats, indent=2)}")
+        print(f"✓ Updated processor stats: {json.dumps(updated_stats, indent=2, default=str)}")
 
         # Shutdown processor
         await message_processor.shutdown()
@@ -149,9 +149,7 @@ async def test_message_processor():
 
     except Exception as e:
         print(f"✗ Message processor test failed: {e}")
-        return False
-
-    return True
+        raise AssertionError("test_message_processor failed; see captured output")
 
 
 async def test_configuration():
@@ -177,9 +175,7 @@ async def test_configuration():
 
     except Exception as e:
         print(f"✗ Configuration test failed: {e}")
-        return False
-
-    return True
+        raise AssertionError("test_configuration failed; see captured output")
 
 
 async def main():
@@ -198,8 +194,8 @@ async def main():
     for test_name, test_func in tests:
         print(f"Running {test_name} test...")
         try:
-            result = await test_func()
-            results.append((test_name, result))
+            await test_func()
+            results.append((test_name, True))
         except Exception as e:
             print(f"✗ {test_name} test crashed: {e}")
             results.append((test_name, False))

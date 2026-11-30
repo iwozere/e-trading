@@ -8,10 +8,7 @@ work correctly with real database operations.
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
-from src.data.db.core.base import Base
 from src.data.db.models.model_notification import (
     DeliveryStatus,
     Message,
@@ -22,28 +19,21 @@ from src.data.db.models.model_notification import (
 from src.notification.docs.utilities.query_analyzer import QueryPerformanceMonitor
 from src.notification.service.database_optimization import OptimizedDeliveryStatusRepository, OptimizedMessageRepository
 
-
-@pytest.fixture(scope="session")
-def test_engine():
-    """Create a test database engine."""
-    # Use in-memory SQLite for testing
-    engine = create_engine("sqlite:///:memory:", echo=False)
-
-    # Create all tables
-    Base.metadata.create_all(engine)
-
-    return engine
+# The repositories use PostgreSQL-only SQL (ARRAY columns, date_trunc, percentile_cont), so these tests run on the
+# throwaway PostgreSQL database the repository tests create (see src/data/db/tests/repos/conftest.py).
+from src.data.db.tests.repos.conftest import (  # noqa: F401  (pytest fixtures)
+    _apply_migrations,
+    _db_admin_engine,
+    _test_db_url,
+    db_session,
+    engine,
+)
 
 
 @pytest.fixture
-def test_session(test_engine):
-    """Create a test database session."""
-    Session = sessionmaker(bind=test_engine)
-    session = Session()
-
-    yield session
-
-    session.close()
+def test_session(db_session):  # noqa: F811 - pytest injects the imported fixture by parameter name
+    """Session on the throwaway PostgreSQL test database, rolled back after each test."""
+    return db_session
 
 
 @pytest.fixture
@@ -180,13 +170,13 @@ class TestOptimizedRepositoryIntegration:
 class TestQueryPerformanceMonitorIntegration:
     """Test query performance monitoring with real queries."""
 
-    def test_query_monitoring_basic_functionality(self, test_engine):
+    def test_query_monitoring_basic_functionality(self):
         """Test basic query monitoring functionality."""
         monitor = QueryPerformanceMonitor(slow_query_threshold=0.1)
 
         # Test recording query execution
-        monitor._record_query_execution("SELECT 1", 0.05)
-        monitor._record_query_execution("SELECT 2", 0.15)  # Slow query
+        monitor._record_query_execution("SELECT * FROM msg_messages", 0.05)
+        monitor._record_query_execution("SELECT * FROM msg_delivery_status", 0.15)  # Slow query
 
         # Verify metrics were recorded
         assert len(monitor.query_metrics) == 2
@@ -222,8 +212,8 @@ class TestQueryPerformanceMonitorIntegration:
         monitor = QueryPerformanceMonitor(slow_query_threshold=0.5)
 
         # Record normal and slow queries
-        monitor._record_query_execution("SELECT 1", 0.1)  # Normal
-        monitor._record_query_execution("SELECT 2", 0.8)  # Slow
+        monitor._record_query_execution("SELECT * FROM msg_messages", 0.1)  # Normal
+        monitor._record_query_execution("SELECT * FROM msg_delivery_status", 0.8)  # Slow
 
         slow_queries = monitor.get_slow_queries()
         assert len(slow_queries) == 1

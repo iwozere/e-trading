@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.notification.channels.base import MessageContent
+from src.notification.channels.base import DeliveryStatus, MessageContent
 from src.notification.service.fallback_manager import FallbackManager, FallbackRule, FallbackStrategy
 from src.notification.service.health_monitor import HealthMonitor, HealthStatus
 from src.notification.tests.test_fallback_manager import MockChannel
@@ -159,11 +159,10 @@ class TestFallbackIntegration:
     @pytest.mark.asyncio
     async def test_retry_queue_with_health_changes(self, fallback_manager_with_health, sample_message_content):
         """Test retry queue processing when channel health changes."""
-        # Create channel instances with all channels initially failing
+        # Create channel instances with all channels initially failing (retryable: FAILED, not BOUNCED)
         channel_instances = {
-            "telegram": MockChannel("telegram", {}, should_fail=True),
-            "email": MockChannel("email", {}, should_fail=True),
-            "sms": MockChannel("sms", {}, should_fail=True),
+            name: MockChannel(name, {}, should_fail=True, fail_status=DeliveryStatus.FAILED)
+            for name in ("telegram", "email", "sms")
         }
 
         # Configure fallback rule
@@ -174,6 +173,8 @@ class TestFallbackIntegration:
             max_attempts=3,
         )
         fallback_manager_with_health.configure_fallback_rule(rule)
+        # No backoff wait, so the retry below is due immediately
+        fallback_manager_with_health._base_retry_delay = 0
 
         # First attempt - all channels fail, message goes to retry queue
         success1, results1, failed_msg1 = await fallback_manager_with_health.attempt_delivery_with_fallback(

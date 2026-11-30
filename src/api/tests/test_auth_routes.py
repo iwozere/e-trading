@@ -12,7 +12,7 @@ Tests for authentication endpoints including:
 
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -28,6 +28,12 @@ from src.api.rate_limiter import limiter
 def bypass_rate_limit(monkeypatch):
     """Disable rate limit for unit tests."""
     monkeypatch.setattr(limiter, "enabled", False)
+
+
+def _db_user_lookup_returns(mock_get_database_service: MagicMock, user) -> None:
+    """Make `get_database_service().uow()` return a session whose User lookup yields `user`."""
+    uow = mock_get_database_service.return_value.uow.return_value.__enter__.return_value
+    uow.s.query.return_value.filter.return_value.first.return_value = user
 
 
 class TestAuthenticationRoutes:
@@ -173,41 +179,45 @@ class TestAuthenticationRoutes:
         data = response.json()
         assert "Invalid token type" in data["detail"]
 
-    @patch("src.api.auth_routes.verify_token")
-    def test_refresh_token_user_not_found(self, mock_verify_token, client):
-        """Test token refresh when user no longer exists."""
-        # Mock token verification
-        mock_verify_token.return_value = {"sub": "999", "username": "nonexistent", "type": "refresh"}
-
-        # Test with invalid user ID in token
+    @patch("src.api.auth_routes.get_database_service")
+    def test_refresh_token_user_not_found(self, mock_db_service, client):
+        """Refresh is refused when the token's user no longer exists."""
+        _db_user_lookup_returns(mock_db_service, None)
         refresh_token = create_refresh_token({"sub": "999", "username": "nonexistent"})
 
-        refresh_data = {"refresh_token": refresh_token}
+        response = client.post("/auth/refresh", json={"refresh_token": refresh_token})
 
-        response = client.post("/auth/refresh", json=refresh_data)
+        assert response.status_code == 401
+        assert "not found or inactive" in response.json()["detail"]
 
-        # Should still work since current implementation doesn't validate user existence
+    @patch("src.api.auth_routes.get_database_service")
+    def test_refresh_token_inactive_user(self, mock_db_service, client, mock_inactive_user):
+        """Refresh is refused for a deactivated user."""
+        _db_user_lookup_returns(mock_db_service, mock_inactive_user)
+        refresh_token = create_refresh_token({"sub": str(mock_inactive_user.id), "username": "inactive"})
+
+        response = client.post("/auth/refresh", json={"refresh_token": refresh_token})
+
+        assert response.status_code == 401
+        assert "not found or inactive" in response.json()["detail"]
+
+    @patch("src.api.auth_routes.webui_app_service")
+    @patch("src.api.auth_routes.get_database_service")
+    def test_refresh_token_active_user(self, mock_db_service, mock_service, client, mock_admin_user):
+        """Refresh issues new tokens with the role currently stored in the database."""
+        _db_user_lookup_returns(mock_db_service, mock_admin_user)
+        refresh_token = create_refresh_token({"sub": str(mock_admin_user.id), "username": "admin"})
+
+        response = client.post("/auth/refresh", json={"refresh_token": refresh_token})
+
         assert response.status_code == 200
+        data = response.json()
+        assert data["access_token"] and data["refresh_token"]
+        assert data["user"]["role"] == "admin"
 
-    @patch("src.api.auth_routes.verify_token")
-    def test_refresh_token_inactive_user(self, mock_verify_token, client):
-        """Test token refresh with inactive user."""
-        # Mock token verification
-        mock_verify_token.return_value = {"sub": "1", "username": "admin", "type": "refresh"}
-
-        # Test with valid token (current implementation doesn't check user status)
-        refresh_token = create_refresh_token({"sub": "1", "username": "admin"})
-
-        refresh_data = {"refresh_token": refresh_token}
-
-        response = client.post("/auth/refresh", json=refresh_data)
-
-        # Should work since current implementation doesn't validate user status
-        assert response.status_code == 200
-
-    def test_logout_success(self, authenticated_client_admin):
+    def test_logout_success(self, authenticated_client_admin, auth_headers_admin):
         """Test successful logout."""
-        response = authenticated_client_admin.post("/auth/logout")
+        response = authenticated_client_admin.post("/auth/logout", headers=auth_headers_admin)
 
         assert response.status_code == 200
         data = response.json()
@@ -217,7 +227,7 @@ class TestAuthenticationRoutes:
         """Test logout without authentication."""
         response = client.post("/auth/logout")
 
-        assert response.status_code == 403  # No authorization header
+        assert response.status_code == 401  # No authorization header (FastAPI's HTTPBearer answers 401)
 
     @patch("src.api.auth_routes.webui_app_service")
     def test_login_with_audit_logging(self, mock_service, client):
@@ -238,9 +248,9 @@ class TestAuthenticationRoutes:
         assert call_args["action"] == "login"
 
     @patch("src.api.auth_routes.webui_app_service")
-    def test_logout_with_audit_logging(self, mock_service, authenticated_client_admin, mock_admin_user):
+    def test_logout_with_audit_logging(self, mock_service, authenticated_client_admin, auth_headers_admin):
         """Test logout with audit logging."""
-        response = authenticated_client_admin.post("/auth/logout")
+        response = authenticated_client_admin.post("/auth/logout", headers=auth_headers_admin)
 
         assert response.status_code == 200
 

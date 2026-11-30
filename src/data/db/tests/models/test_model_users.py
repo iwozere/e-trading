@@ -12,9 +12,14 @@ def test_user_properties_and_methods():
     u.created_at = datetime.now(UTC)
 
     assert u.username == "alice"
-    assert u.verify_password("alice") is True
-    assert u.verify_password("password") is True
+    # No password set: nothing verifies (there is no username-as-password fallback)
+    assert u.verify_password("alice") is False
+
+    u.set_password("s3cret-pass")
+    assert u.password_hash and u.password_hash != "s3cret-pass"
+    assert u.verify_password("s3cret-pass") is True
     assert u.verify_password("wrong") is False
+    assert u.verify_password("") is False
 
     d = u.to_dict()
     assert d["email"] == "alice@example.com"

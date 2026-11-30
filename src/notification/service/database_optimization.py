@@ -150,70 +150,10 @@ class OptimizedMessageRepository(MessageRepository):
         if not lock_instance_id:
             raise ValueError("lock_instance_id is required for distributed processing")
 
-        current_time = datetime.now(UTC)
-        stale_lock_threshold = current_time - timedelta(minutes=5)  # Locks older than 5 minutes are stale
-
         try:
-            # Build dynamic channel condition for raw SQL
-            channel_condition = ""
-            if channels:
-                # PostgreSQL array overlap operator && or contains @>
-                # We want messages where message.channels contains at least one of the provided channels
-                # SQL: AND channels && CAST(:channels AS TEXT[])
-                channel_condition = "AND channels && CAST(:channels AS TEXT[])"
-
-            # Use raw SQL for atomic message claiming with PostgreSQL-specific features
-            query = text(f"""
-                UPDATE msg_messages
-                SET locked_by = :lock_instance_id,
-                    locked_at = :current_time
-                WHERE id IN (
-                    SELECT id FROM msg_messages
-                    WHERE status = 'PENDING'
-                    AND scheduled_for <= :current_time
-                    {channel_condition}
-                    AND (
-                        locked_by IS NULL
-                        OR locked_at < :stale_threshold
-                    )
-                    ORDER BY
-                        CASE priority
-                            WHEN 'CRITICAL' THEN 1
-                            WHEN 'HIGH' THEN 2
-                            WHEN 'NORMAL' THEN 3
-                            WHEN 'LOW' THEN 4
-                        END,
-                        scheduled_for ASC
-                    LIMIT :limit
-                    FOR UPDATE SKIP LOCKED
-                )
-                RETURNING *
-            """)
-
-            params: dict[str, datetime | int | str | list[str]] = {
-                "lock_instance_id": lock_instance_id,
-                "current_time": current_time,
-                "stale_threshold": stale_lock_threshold,
-                "limit": limit,
-            }
-            if channels:
-                params["channels"] = channels
-
-            result = self.session.execute(query, params)
-
-            # Convert result rows to Message objects
-            messages = []
-            for row in result:
-                message = Message()
-                for column in row._mapping.keys():
-                    setattr(message, column, row._mapping[column])
-                messages.append(message)
-
-            if messages:
-                _logger.info("Claimed %s messages for processing by instance %s", len(messages), lock_instance_id)
-
-            return messages
-
+            # Same claim SQL as the base repository (single copy, see _claim_pending_messages);
+            # this override only differs in swallowing errors after a rollback.
+            return self._claim_pending_messages(limit, lock_instance_id, channels)
         except Exception:
             _logger.exception("Error claiming messages with lock:")
             self.session.rollback()
@@ -317,7 +257,9 @@ class OptimizedMessageRepository(MessageRepository):
         updated_count = (
             self.session.query(Message)
             .filter(Message.id.in_(message_ids))
-            .update(typing_cast("dict[Any, Any]", update_data), synchronize_session=False)
+            # "evaluate" applies the change to messages already loaded in this session (no extra query), so a
+            # later read in the same session doesn't see the old status.
+            .update(typing_cast("dict[Any, Any]", update_data), synchronize_session="evaluate")
         )
 
         _logger.info("Bulk updated %s messages to status %s", updated_count, status.value)
@@ -412,7 +354,6 @@ class OptimizedMessageRepository(MessageRepository):
         except Exception:
             self.session.rollback()
             raise
-
 
     def get_failed_messages_for_retry(
         self, current_time: datetime, retry_delay_minutes: int = 5, limit: int = 50, channels: List[str] | None = None

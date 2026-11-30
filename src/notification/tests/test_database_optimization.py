@@ -6,9 +6,10 @@ of the notification service.
 """
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from sqlalchemy import Index, create_engine
 
 from src.data.db.models.model_notification import MessageStatus
 from src.notification.docs.utilities.database_migrations import NotificationServiceMigrations
@@ -20,18 +21,18 @@ from src.notification.service.database_optimization import (
     create_optimized_indexes,
 )
 
+_QUERY_ANALYZER_LOGGER = "src.notification.docs.utilities.query_analyzer._logger"
+
 
 class TestOptimizedMessageRepository:
     """Test optimized message repository operations."""
 
     @pytest.fixture
     def mock_session(self):
-        """Create a mock database session."""
+        """Create a mock database session whose query builder methods all chain back to it."""
         session = Mock()
-        session.query.return_value = session
-        session.filter.return_value = session
-        session.order_by.return_value = session
-        session.limit.return_value = session
+        for method in ("query", "options", "filter", "group_by", "order_by", "limit"):
+            getattr(session, method).return_value = session
         session.all.return_value = []
         return session
 
@@ -121,12 +122,8 @@ class TestOptimizedDeliveryStatusRepository:
     def mock_session(self):
         """Create a mock database session."""
         session = Mock()
-        session.query.return_value = session
-        session.filter.return_value = session
-        session.join.return_value = session
-        session.order_by.return_value = session
-        session.offset.return_value = session
-        session.limit.return_value = session
+        for method in ("query", "filter", "join", "group_by", "order_by", "offset", "limit"):
+            getattr(session, method).return_value = session
         session.count.return_value = 5
         session.all.return_value = []
         session.execute.return_value.fetchall.return_value = []
@@ -210,7 +207,7 @@ class TestQueryPerformanceMonitor:
 
     def test_slow_query_detection(self, monitor):
         """Test slow query detection and logging."""
-        with patch("src.notification.service.query_analyzer._logger") as mock_logger:
+        with patch(_QUERY_ANALYZER_LOGGER) as mock_logger:
             query_text = "SELECT * FROM msg_messages"
 
             # Record slow query
@@ -236,21 +233,21 @@ class TestQueryPerformanceMonitor:
 
     def test_performance_summary(self, monitor):
         """Test performance summary generation."""
-        # Record some queries
-        monitor._record_query_execution("SELECT 1", 0.1)
-        monitor._record_query_execution("SELECT 2", 0.6)  # Slow
-        monitor._record_query_execution("SELECT 3", 0.2)
+        # Record some queries (distinct tables: numeric literals are normalised away, so SELECT 1/2/3 would group)
+        monitor._record_query_execution("SELECT * FROM msg_messages", 0.1)
+        monitor._record_query_execution("SELECT * FROM msg_delivery_status", 0.6)  # Slow
+        monitor._record_query_execution("SELECT * FROM msg_rate_limits", 0.2)
 
         summary = monitor.get_performance_summary()
 
         assert summary["total_queries"] == 3
         assert summary["unique_queries"] == 3
         assert summary["slow_queries"] == 1
-        assert summary["total_execution_time"] == 0.9
+        assert summary["total_execution_time"] == pytest.approx(0.9)
 
     def test_query_timer_context_manager(self):
         """Test query timer context manager."""
-        with patch("src.notification.service.query_analyzer._logger") as mock_logger:
+        with patch(_QUERY_ANALYZER_LOGGER):
             with query_timer("test_operation") as result:
                 # Simulate some work
                 import time
@@ -347,10 +344,9 @@ class TestNotificationServiceMigrations:
 
     @pytest.fixture
     def mock_engine(self):
-        """Create a mock database engine."""
-        engine = Mock()
-        conn = Mock()
-        engine.connect.return_value.__enter__.return_value = conn
+        """Create a mock database engine whose connect() works as a context manager."""
+        engine = MagicMock()
+        engine.connect.return_value.__enter__.return_value = MagicMock()
         engine.connect.return_value.__exit__.return_value = None
         return engine
 
@@ -440,45 +436,40 @@ class TestIntegrationScenarios:
     """Test integration scenarios for database optimization."""
 
     def test_optimization_workflow(self):
-        """Test complete optimization workflow."""
-        # Mock engine and session
-        mock_engine = Mock()
+        """Index creation tries every index on one connection; analysis returns the report shape."""
+        mock_engine = MagicMock()
         mock_session = Mock()
+        mock_session.execute.return_value = []
 
-        with (
-            patch("src.notification.service.database_optimization.create_optimized_indexes") as mock_create_indexes,
-            patch("src.notification.service.database_optimization.analyze_query_performance") as mock_analyze,
-        ):
-            # Mock successful operations
-            mock_create_indexes.return_value = None
-            mock_analyze.return_value = {"recommendations": []}
-
-            # Test index creation
+        with patch.object(Index, "create") as mock_create:
             create_optimized_indexes(mock_engine)
-            mock_create_indexes.assert_called_once_with(mock_engine)
 
-            # Test performance analysis
-            analyze_query_performance(mock_session)
-            mock_analyze.assert_called_once_with(mock_session)
+        conn = mock_engine.connect.return_value.__enter__.return_value
+        assert mock_create.call_count == 9
+        assert all(call.args == (conn,) and call.kwargs == {"checkfirst": True} for call in mock_create.call_args_list)
+
+        analysis = analyze_query_performance(mock_session)
+        assert {"table_sizes", "index_usage", "recommendations"} <= analysis.keys()
 
     def test_query_monitoring_integration(self):
-        """Test query monitoring integration."""
+        """Monitoring hooks attach to and detach from a real engine and record executed statements."""
         monitor = QueryPerformanceMonitor()
-        mock_engine = Mock()
+        engine = create_engine("sqlite://")
 
-        # Test enabling monitoring
-        monitor.enable_monitoring(mock_engine)
+        monitor.enable_monitoring(engine)
         assert monitor.monitoring_enabled
+        with engine.connect() as conn:
+            conn.exec_driver_sql("SELECT 1")
+        assert monitor.get_performance_summary()["total_queries"] >= 1
 
-        # Test disabling monitoring
-        with patch("sqlalchemy.event.remove") as mock_remove:
-            monitor.disable_monitoring(mock_engine)
-            assert not monitor.monitoring_enabled
+        monitor.disable_monitoring(engine)
+        assert not monitor.monitoring_enabled
+        engine.dispose()
 
     def test_migration_error_handling(self):
         """Test error handling in migrations."""
-        mock_engine = Mock()
-        mock_conn = Mock()
+        mock_engine = MagicMock()
+        mock_conn = MagicMock()
         mock_engine.connect.return_value.__enter__.return_value = mock_conn
 
         # Mock connection error

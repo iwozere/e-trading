@@ -391,6 +391,8 @@ async def toggle_telegram_alert(alert_id: int, current_user: User = Depends(requ
 
     except HTTPException:
         raise
+    except ValueError as e:  # the service raises ValueError("Alert not found")
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         _logger.exception("Error toggling Telegram alert %d:", alert_id)
         raise HTTPException(status_code=500, detail=str(e))
@@ -410,6 +412,8 @@ async def delete_telegram_alert(alert_id: int, current_user: User = Depends(requ
 
     except HTTPException:
         raise
+    except ValueError as e:  # the service raises ValueError("Alert not found")
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         _logger.exception("Error deleting Telegram alert %d:", alert_id)
         raise HTTPException(status_code=500, detail=str(e))

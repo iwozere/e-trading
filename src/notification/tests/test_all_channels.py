@@ -11,6 +11,8 @@ import sys
 from typing import Any, cast
 from pathlib import Path
 
+import pytest
+
 # Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -23,6 +25,14 @@ from src.notification.logger import setup_logger
 plugin_loader.add_plugin_path(str(Path(__file__).parent / "test_plugin.py"))
 
 _logger = setup_logger(__name__)
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _loaded_channels():
+    """Register the channel plugins before any test asks the registry for one."""
+    load_all_channels()
 
 
 async def test_telegram_channel():
@@ -69,11 +79,11 @@ async def test_telegram_channel():
         # Note: We can't test actual sending without a real bot token
         print("✓ Telegram channel tests completed (configuration and features)")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Telegram channel test failed: {e}")
-        return False
+        raise AssertionError("test_telegram_channel failed; see captured output")
 
 
 async def test_email_channel():
@@ -126,11 +136,11 @@ async def test_email_channel():
         # Note: We can't test actual sending without real SMTP credentials
         print("✓ Email channel tests completed (configuration and features)")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Email channel test failed: {e}")
-        return False
+        raise AssertionError("test_email_channel failed; see captured output")
 
 
 async def test_sms_channel():
@@ -178,11 +188,11 @@ async def test_sms_channel():
         # Note: We can't test actual sending without real Twilio credentials
         print("✓ SMS channel tests completed (configuration and features)")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ SMS channel test failed: {e}")
-        return False
+        raise AssertionError("test_sms_channel failed; see captured output")
 
 
 async def test_test_channel():
@@ -211,7 +221,7 @@ async def test_test_channel():
             print(f"  Status: {result.status}")
         else:
             print(f"✗ Message sending failed: {result.error_message}")
-            return False
+            raise AssertionError("test_test_channel failed; see captured output")
 
         # Test health check
         health = await channel.check_health()
@@ -222,11 +232,11 @@ async def test_test_channel():
         parts = channel.split_long_message(long_content)
         print(f"✓ Long message split into {len(parts)} parts")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Test channel test failed: {e}")
-        return False
+        raise AssertionError("test_test_channel failed; see captured output")
 
 
 async def test_configuration_validation():
@@ -312,17 +322,17 @@ async def test_plugin_loading():
 
         if missing_plugins:
             print(f"Missing plugins: {missing_plugins}")
-            return False
+            raise AssertionError("test_plugin_loading failed; see captured output")
 
         # Test registry functionality
         available_channels = channel_registry.list_channels()
         print(f"✓ Available channels in registry: {available_channels}")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Plugin loading test failed: {e}")
-        return False
+        raise AssertionError("test_plugin_loading failed; see captured output")
 
 
 async def main():
@@ -343,8 +353,8 @@ async def main():
     for test_name, test_func in tests:
         print(f"Running {test_name} test...")
         try:
-            result = await test_func()
-            results.append((test_name, result))
+            await test_func()
+            results.append((test_name, True))
         except Exception as e:
             print(f"✗ {test_name} test crashed: {e}")
             results.append((test_name, False))

@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Optional
 
+import pytest
+
 # Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -27,6 +29,8 @@ from src.notification.service.delivery_tracker import (
 from src.notification.service.message_queue import QueuedMessage
 
 _logger = setup_logger(__name__)
+
+pytestmark = pytest.mark.asyncio
 
 
 def create_test_message(
@@ -110,11 +114,11 @@ async def test_basic_delivery_tracking():
 
         print("✓ Final delivery status correct (partial success)")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Basic delivery tracking test failed: {e}")
-        return False
+        raise AssertionError("test_basic_delivery_tracking failed; see captured output")
 
 
 async def test_multi_channel_success():
@@ -124,7 +128,7 @@ async def test_multi_channel_success():
     try:
         # Create message with 3 channels
         message = create_test_message(1002, ["telegram_channel", "email_channel", "sms_channel"])
-        delivery_status = await delivery_tracker.start_tracking(message)
+        await delivery_tracker.start_tracking(message)
 
         # Start and complete all deliveries successfully
         channels = ["telegram_channel", "email_channel", "sms_channel"]
@@ -159,11 +163,11 @@ async def test_multi_channel_success():
         print("✓ All channels delivered successfully")
         print(f"✓ Total response time: {total_time}ms, Average: {avg_time:.1f}ms")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Multi-channel success test failed: {e}")
-        return False
+        raise AssertionError("test_multi_channel_success failed; see captured output")
 
 
 async def test_retry_mechanism():
@@ -172,7 +176,7 @@ async def test_retry_mechanism():
 
     try:
         message = create_test_message(1003, ["telegram_channel"])
-        delivery_status = await delivery_tracker.start_tracking(message)
+        await delivery_tracker.start_tracking(message)
 
         # First attempt - failure
         attempt1 = await delivery_tracker.start_channel_attempt(message.id, "telegram_channel")
@@ -216,11 +220,11 @@ async def test_retry_mechanism():
         print("✓ Retry mechanism working correctly")
         print(f"✓ Successful delivery after {len(telegram_attempts)} attempts")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Retry mechanism test failed: {e}")
-        return False
+        raise AssertionError("test_retry_mechanism failed; see captured output")
 
 
 async def test_status_callbacks():
@@ -272,11 +276,11 @@ async def test_status_callbacks():
         print("✓ Status callbacks working correctly")
         print(f"✓ Global callbacks: {len(callback_calls)}, Message callbacks: {len(message_callbacks)}")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Status callbacks test failed: {e}")
-        return False
+        raise AssertionError("test_status_callbacks failed; see captured output")
 
 
 async def test_delivery_statistics():
@@ -294,7 +298,7 @@ async def test_delivery_statistics():
 
         for msg_id, channels, outcome, response_time in messages_data:
             message = create_test_message(msg_id, channels)
-            delivery_status = await delivery_tracker.start_tracking(message)
+            await delivery_tracker.start_tracking(message)
 
             if outcome == "partial":
                 # Telegram succeeds, email fails
@@ -341,11 +345,11 @@ async def test_delivery_statistics():
             print(f"  Telegram attempts: {tg_stats['total_attempts']}")
             print(f"  Telegram success rate: {tg_stats['successful_attempts']}/{tg_stats['total_attempts']}")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Delivery statistics test failed: {e}")
-        return False
+        raise AssertionError("test_delivery_statistics failed; see captured output")
 
 
 async def test_delivery_history():
@@ -359,7 +363,7 @@ async def test_delivery_history():
         for i, recipient in enumerate(recipients):
             msg_id = 3001 + i
             message = create_test_message(msg_id, ["telegram_channel"], recipient_id=recipient)
-            delivery_status = await delivery_tracker.start_tracking(message)
+            await delivery_tracker.start_tracking(message)
 
             # Complete delivery
             attempt = await delivery_tracker.start_channel_attempt(msg_id, "telegram_channel")
@@ -386,11 +390,11 @@ async def test_delivery_history():
         print(f"  Telegram deliveries: {len(telegram_history)}")
         print(f"  Successful deliveries: {len(success_history)}")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Delivery history test failed: {e}")
-        return False
+        raise AssertionError("test_delivery_history failed; see captured output")
 
 
 async def test_performance():
@@ -455,11 +459,11 @@ async def test_performance():
 
         print(f"✓ Successfully completed {success_count}/{num_messages} deliveries")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Performance test failed: {e}")
-        return False
+        raise AssertionError("test_performance failed; see captured output")
 
 
 async def main():
@@ -481,8 +485,8 @@ async def main():
     for test_name, test_func in tests:
         print(f"Running {test_name} test...")
         try:
-            result = await test_func()
-            results.append((test_name, result))
+            await test_func()
+            results.append((test_name, True))
         except Exception as e:
             print(f"✗ {test_name} test crashed: {e}")
             results.append((test_name, False))

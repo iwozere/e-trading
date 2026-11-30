@@ -13,6 +13,7 @@ Tests for the application service layer including:
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -47,13 +48,13 @@ class TestWebUIAppService:
         mock_context_manager.__enter__.return_value = mock_uow
         mock_context_manager.__exit__.return_value = None
         mock_db_service.uow.return_value = mock_context_manager
-        mock_uow.session = mock_session
+        mock_uow.s = mock_session
 
-        # Test the generator
+        # Test the generator: it yields the unit of work's session
         session_gen = self.service.get_db_session()
         session = next(session_gen)
 
-        assert session == mock_session
+        assert session is mock_session
 
     @patch("src.api.services.webui_app_service.get_database_service")
     @patch("src.api.services.webui_app_service.PROJECT_ROOT")
@@ -74,77 +75,57 @@ class TestWebUIAppService:
 
             mock_db_service.init_databases.assert_called_once()
 
-    @patch("src.api.services.webui_app_service.get_database_service")
     @patch("src.api.services.webui_app_service.users_service")
-    def test_create_default_users(self, mock_users_service, mock_get_db_service):
-        """Test creation of default users."""
-        # Mock no existing users
+    def test_create_default_users(self, mock_users_service):
+        """With no users yet, the admin, trader and viewer defaults are created through the users service."""
         mock_users_service.list_telegram_users_dto.return_value = []
-
-        # Mock database service
-        mock_db_service = Mock()
-        mock_uow = Mock()
-        mock_session = Mock()
-
-        mock_get_db_service.return_value = mock_db_service
-        # Mock the context manager properly
-        mock_context_manager = MagicMock()
-        mock_context_manager.__enter__.return_value = mock_uow
-        mock_context_manager.__exit__.return_value = None
-        mock_db_service.uow.return_value = mock_context_manager
-        mock_uow.s = mock_session
 
         self.service.create_default_users()
 
-        # Verify users were added to session
-        assert mock_session.add.call_count == 3  # admin, trader, viewer
-        mock_session.commit.assert_called_once()
+        created = [call.kwargs for call in mock_users_service.create_user.call_args_list]
+        assert [(c["email"], c["role"]) for c in created] == [
+            ("admin@trading-system.local", "admin"),
+            ("trader@trading-system.local", "trader"),
+            ("viewer@trading-system.local", "viewer"),
+        ]
+        assert all(c["is_active"] for c in created)
 
-    @patch("src.api.services.webui_app_service.get_database_service")
-    def test_authenticate_user_success(self, mock_get_db_service):
-        """Test successful user authentication."""
-        # Mock database service and user
-        mock_db_service = Mock()
-        mock_uow = Mock()
-        mock_session = Mock()
-        mock_user = Mock()
+    @patch("src.api.services.webui_app_service.users_service")
+    def test_create_default_users_skips_when_users_exist(self, mock_users_service):
+        """Existing users mean no defaults are created."""
+        mock_users_service.list_telegram_users_dto.return_value = [{"id": 1}]
 
-        mock_user.is_active = True
-        mock_user.verify_password.return_value = True
-        mock_user.last_login = None
-        mock_user.to_dict.return_value = {"id": 1, "email": "test@example.com"}
+        self.service.create_default_users()
 
-        mock_get_db_service.return_value = mock_db_service
-        # Mock the context manager properly
-        mock_context_manager = MagicMock()
-        mock_context_manager.__enter__.return_value = mock_uow
-        mock_context_manager.__exit__.return_value = None
-        mock_db_service.uow.return_value = mock_context_manager
-        mock_uow.s = mock_session
-        mock_session.query.return_value.filter.return_value.first.return_value = mock_user
+        mock_users_service.create_user.assert_not_called()
+
+    @patch("src.api.services.webui_app_service.users_service")
+    def test_authenticate_user_success(self, mock_users_service):
+        """An email login is checked by email and returns the user's data."""
+        mock_users_service.authenticate_user_by_email.return_value = {"id": 1, "email": "test@example.com"}
 
         result = self.service.authenticate_user("test@example.com", "password")
 
-        assert result is not None
-        assert result["email"] == "test@example.com"
-        mock_user.verify_password.assert_called_once_with("password")
-        mock_session.commit.assert_called_once()
+        assert result == {"id": 1, "email": "test@example.com"}
+        mock_users_service.authenticate_user_by_email.assert_called_once_with("test@example.com", "password")
+        mock_users_service.authenticate_user_by_username.assert_not_called()
 
-    @patch("src.api.services.webui_app_service.get_database_service")
-    def test_authenticate_user_not_found(self, mock_get_db_service):
-        """Test user authentication when user not found."""
-        mock_db_service = Mock()
-        mock_uow = Mock()
-        mock_session = Mock()
+    @patch("src.api.services.webui_app_service.users_service")
+    def test_authenticate_user_by_username_falls_back_to_default_domain(self, mock_users_service):
+        """A bare username that doesn't match is retried as <username>@trading-system.local."""
+        mock_users_service.authenticate_user_by_username.return_value = None
+        mock_users_service.authenticate_user_by_email.return_value = {"id": 1, "email": "admin@trading-system.local"}
 
-        mock_get_db_service.return_value = mock_db_service
-        # Mock the context manager properly
-        mock_context_manager = MagicMock()
-        mock_context_manager.__enter__.return_value = mock_uow
-        mock_context_manager.__exit__.return_value = None
-        mock_db_service.uow.return_value = mock_context_manager
-        mock_uow.s = mock_session
-        mock_session.query.return_value.filter.return_value.first.return_value = None
+        result = self.service.authenticate_user("admin", "password")
+
+        assert result == {"id": 1, "email": "admin@trading-system.local"}
+        mock_users_service.authenticate_user_by_username.assert_called_once_with("admin", "password")
+        mock_users_service.authenticate_user_by_email.assert_called_once_with("admin@trading-system.local", "password")
+
+    @patch("src.api.services.webui_app_service.users_service")
+    def test_authenticate_user_not_found(self, mock_users_service):
+        """Unknown credentials return None."""
+        mock_users_service.authenticate_user_by_email.return_value = None
 
         result = self.service.authenticate_user("nonexistent@example.com", "password")
 
@@ -476,21 +457,31 @@ class TestSystemMonitoringService:
 
     @patch("src.api.services.monitoring_service.psutil")
     def test_get_comprehensive_metrics_success(self, mock_psutil):
-        """Test successful comprehensive metrics retrieval."""
-        # Mock psutil responses
-        mock_psutil.cpu_percent.return_value = 25.5
-        mock_psutil.virtual_memory.return_value.percent = 60.2
-        mock_psutil.disk_usage.return_value.percent = 75.0
-
-        # Mock temperature (may not be available on all systems)
-        mock_psutil.sensors_temperatures.return_value = {"cpu_thermal": [Mock(current=45.0)]}
+        """Metrics are built from psutil readings (numbers, not mocks, so the rounding code really runs)."""
+        gib = 1024**3
+        mock_psutil.cpu_percent.side_effect = lambda interval=None, percpu=False: [20.0, 31.0] if percpu else 25.5
+        mock_psutil.cpu_count.return_value = 2
+        mock_psutil.cpu_freq.return_value = SimpleNamespace(current=1500.0, max=1800.0)
+        mock_psutil.getloadavg.return_value = (0.5, 0.4, 0.3)
+        mock_psutil.virtual_memory.return_value = SimpleNamespace(
+            total=8 * gib, available=3 * gib, used=5 * gib, percent=60.2
+        )
+        mock_psutil.swap_memory.return_value = SimpleNamespace(total=2 * gib, used=0, percent=0.0)
+        mock_psutil.disk_partitions.return_value = [SimpleNamespace(device="/dev/sda1", mountpoint="/", fstype="ext4")]
+        mock_psutil.disk_usage.return_value = SimpleNamespace(total=100 * gib, used=75 * gib, free=25 * gib)
+        mock_psutil.disk_io_counters.return_value = None
+        mock_psutil.sensors_temperatures.return_value = {
+            "cpu_thermal": [SimpleNamespace(label="", current=45.0, high=None, critical=None)]
+        }
 
         result = self.service.get_comprehensive_metrics()
 
         assert result["cpu"]["usage_percent"] == 25.5
+        assert result["cpu"]["per_core_usage"] == [20.0, 31.0]
+        assert result["cpu"]["frequency_mhz"] == 1500.0
         assert result["memory"]["usage_percent"] == 60.2
-        assert "disk" in result
-        assert "temperature" in result
+        assert result["disk"]["partitions"]["/dev/sda1"]["usage_percent"] == 75.0
+        assert result["temperature"]["average_celsius"] == 45.0
 
     def test_get_alerts_empty(self):
         """Test getting alerts when none exist."""

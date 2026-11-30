@@ -73,6 +73,7 @@ class TestArchivalService:
             "priority": "NORMAL",
             "channels": ["telegram", "email"],
             "recipient_id": "user_1",
+            "template_name": None,
             "content": {"text": "Test message", "data": {"value": 1}},
             "message_metadata": {"test": True, "index": 1},
             "created_at": datetime.now(UTC) - timedelta(days=35),
@@ -339,8 +340,8 @@ class TestScheduledCleanupService:
         # Schedule a task
         cleanup_service.schedule_cleanup_task("test_task", dummy_task, 24)
 
-        # Run during low traffic time
-        low_traffic_time = datetime(2024, 1, 1, 3, 0, 0)
+        # Run during the low traffic window after the task's first due time (scheduling sets it to now, UTC)
+        low_traffic_time = (datetime.now(UTC) + timedelta(days=1)).replace(hour=3, minute=0, second=0, microsecond=0)
         results = cleanup_service.run_cleanup_cycle(low_traffic_time)
 
         # Should have executed the task

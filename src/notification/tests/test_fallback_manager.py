@@ -32,10 +32,14 @@ from typing import Any, Optional
 class MockChannel(NotificationChannel):
     """Mock channel for testing."""
 
-    def __init__(self, channel_name: str, config: dict, should_fail: bool = False):
+    def __init__(
+        self, channel_name: str, config: dict, should_fail: bool = False, fail_status: DeliveryStatus = DeliveryStatus.BOUNCED
+    ):
         self.channel_name = channel_name
         self.config = config
         self.should_fail = should_fail
+        # BOUNCED (default) is non-retryable; pass DeliveryStatus.FAILED for a retryable failure.
+        self.fail_status = fail_status
         self.send_calls: list[Any] = []
 
     def validate_config(self, config: dict) -> None:
@@ -49,9 +53,8 @@ class MockChannel(NotificationChannel):
         )
 
         if self.should_fail:
-            # Use BOUNCED status to make it non-retryable
             return DeliveryResult(
-                success=False, status=DeliveryStatus.BOUNCED, error_message=f"Mock failure for {self.channel_name}"
+                success=False, status=self.fail_status, error_message=f"Mock failure for {self.channel_name}"
             )
         else:
             return DeliveryResult(

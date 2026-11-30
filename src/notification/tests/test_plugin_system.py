@@ -9,6 +9,8 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
+
 # Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -21,6 +23,8 @@ from src.notification.logger import setup_logger
 plugin_loader.add_plugin_path(str(Path(__file__).parent / "test_plugin.py"))
 
 _logger = setup_logger(__name__)
+
+pytestmark = pytest.mark.asyncio
 
 
 async def test_plugin_loading():
@@ -37,17 +41,17 @@ async def test_plugin_loading():
             print("✓ Test plugin loaded successfully")
         else:
             print("✗ Test plugin not found")
-            return False
+            raise AssertionError("test_plugin_loading failed; see captured output")
 
         # List all registered channels
         available_channels = channel_registry.list_channels()
         print(f"✓ Available channels: {available_channels}")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Plugin loading failed: {e}")
-        return False
+        raise AssertionError("test_plugin_loading failed; see captured output")
 
 
 async def test_channel_configuration():
@@ -63,7 +67,7 @@ async def test_channel_configuration():
             "rate_limit_per_minute": 50,
         }
 
-        channel = channel_registry.get_channel("test_plugin", valid_config)
+        channel_registry.get_channel("test_plugin", valid_config)
         print("✓ Valid configuration accepted")
 
         # Test invalid configuration
@@ -75,16 +79,16 @@ async def test_channel_configuration():
 
             channel_registry.get_channel("test_plugin", invalid_config)
             print("✗ Invalid configuration should have been rejected")
-            return False
+            raise AssertionError("test_channel_configuration failed; see captured output")
 
         except (ConfigValidationError, ValueError):
             print("✓ Invalid configuration properly rejected")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Configuration testing failed: {e}")
-        return False
+        raise AssertionError("test_channel_configuration failed; see captured output")
 
 
 async def test_message_delivery():
@@ -112,7 +116,7 @@ async def test_message_delivery():
             print(f"  Status: {result.status}")
         else:
             print(f"✗ Message delivery failed: {result.error_message}")
-            return False
+            raise AssertionError("test_message_delivery failed; see captured output")
 
         # Test message splitting
         long_content = MessageContent(
@@ -129,13 +133,13 @@ async def test_message_delivery():
             print("✓ Message formatting works correctly")
         else:
             print("✗ Message formatting failed")
-            return False
+            raise AssertionError("test_message_delivery failed; see captured output")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Message delivery testing failed: {e}")
-        return False
+        raise AssertionError("test_message_delivery failed; see captured output")
 
 
 async def test_health_monitoring():
@@ -155,17 +159,17 @@ async def test_health_monitoring():
             print(f"  Response time: {health.response_time_ms}ms")
         else:
             print(f"✗ Channel health check failed: {health.status}")
-            return False
+            raise AssertionError("test_health_monitoring failed; see captured output")
 
         # Check all channels health
         all_health = await channel_registry.check_all_health()
         print(f"✓ All channels health checked: {len(all_health)} channels")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Health monitoring testing failed: {e}")
-        return False
+        raise AssertionError("test_health_monitoring failed; see captured output")
 
 
 async def test_feature_support():
@@ -185,14 +189,14 @@ async def test_feature_support():
                 print(f"✓ Feature '{feature}' is supported")
             else:
                 print(f"✗ Feature '{feature}' should be supported")
-                return False
+                raise AssertionError("test_feature_support failed; see captured output")
 
         for feature in unsupported_features:
             if not channel.supports_feature(feature):
                 print(f"✓ Feature '{feature}' is correctly not supported")
             else:
                 print(f"✗ Feature '{feature}' should not be supported")
-                return False
+                raise AssertionError("test_feature_support failed; see captured output")
 
         # Test rate limit
         rate_limit = channel.get_rate_limit()
@@ -202,11 +206,11 @@ async def test_feature_support():
         max_length = channel.get_max_message_length()
         print(f"✓ Max message length: {max_length} characters")
 
-        return True
+        return
 
     except Exception as e:
         print(f"✗ Feature support testing failed: {e}")
-        return False
+        raise AssertionError("test_feature_support failed; see captured output")
 
 
 async def main():
@@ -226,8 +230,8 @@ async def main():
     for test_name, test_func in tests:
         print(f"Running {test_name} test...")
         try:
-            result = await test_func()
-            results.append((test_name, result))
+            await test_func()
+            results.append((test_name, True))
         except Exception as e:
             print(f"✗ {test_name} test crashed: {e}")
             results.append((test_name, False))

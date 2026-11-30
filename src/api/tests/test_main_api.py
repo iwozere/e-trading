@@ -27,25 +27,35 @@ from src.api.services import StrategyOperationError, StrategyValidationError
 class TestRootAndHealthEndpoints:
     """Test cases for root and health check endpoints."""
 
-    def test_root_endpoint(self, client):
-        """Test root endpoint returns correct information."""
+    def test_root_endpoint(self, client, tmp_path, monkeypatch):
+        """The root path serves the web UI's index.html (uncached); unknown API paths get a JSON 404."""
+        dist = tmp_path / "src/web_ui/frontend/dist"
+        dist.mkdir(parents=True)
+        (dist / "index.html").write_text("<html><body>Trading Web UI</body></html>", encoding="utf-8")
+        monkeypatch.setattr("src.api.main.PROJECT_ROOT", tmp_path)
+
         response = client.get("/")
 
         assert response.status_code == 200
-        data = response.json()
-        assert data["message"] == "Trading Web UI API"
-        assert data["version"] == "1.0.0"
+        assert "Trading Web UI" in response.text
+        assert "no-cache" in response.headers["cache-control"]
+
+        api_miss = client.get("/api/no-such-endpoint")
+        assert api_miss.status_code == 404
+        assert api_miss.json()["detail"] == "API endpoint not found"
 
     def test_health_check_endpoint(self, client):
-        """Test health check endpoint."""
+        """The unified health endpoint reports status; the legacy one still reports trading availability."""
         response = client.get("/api/health")
 
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
         assert "timestamp" in data
-        assert "trading_system_available" in data
-        assert isinstance(data["trading_system_available"], bool)
+
+        legacy = client.get("/api/health/legacy")
+        assert legacy.status_code == 200
+        assert isinstance(legacy.json()["trading_system_available"], bool)
 
     def test_test_auth_endpoint_authenticated(self, authenticated_client_admin, mock_admin_user):
         """Test authentication test endpoint with valid user."""
@@ -61,7 +71,7 @@ class TestRootAndHealthEndpoints:
         """Test authentication test endpoint without authentication."""
         response = client.get("/api/test-auth")
 
-        assert response.status_code == 403  # No authorization header
+        assert response.status_code == 401  # No authorization header (FastAPI's HTTPBearer answers 401)
 
 
 class TestStrategyManagementEndpoints:
@@ -104,7 +114,9 @@ class TestStrategyManagementEndpoints:
 
         assert response.status_code == 500
         data = response.json()
-        assert "Service error" in data["detail"]
+        # Internal error details are logged, never returned to the client
+        assert data["detail"] == "Internal server error"
+        assert "Service error" not in response.text
 
     @patch("src.api.main.strategy_service")
     def test_create_strategy_success(self, mock_service, authenticated_client_trader, sample_strategy_config):

@@ -2,8 +2,8 @@
 Test LiveTradingBot Database Integration
 ---------------------------------------
 
-This script tests that LiveTradingBot database operations work correctly
-with the database integration layer.
+Checks the bot and trade persistence the live trading bot relies on: creating a bot row, updating it by id, and
+finding its open trades again after a restart.
 
 IMPORTANT: This test uses isolated test database fixtures, NOT production database.
 """
@@ -19,115 +19,93 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.data.db.models.model_trading import BotInstance
+from src.data.db.models.model_users import User
 from src.data.db.repos.repo_trading import BotsRepo, TradesRepo
+
+_BOT_CONFIG = {"symbol": "BTCUSDT", "broker": {"type": "binance", "trading_mode": "paper"}}
+
+
+@pytest.fixture
+def owner(db_session) -> User:
+    """A user to own the test bots (trading_bots.user_id is a required foreign key)."""
+    user = User(email="live_bot_owner@example.com")
+    db_session.add(user)
+    db_session.flush()
+    return user
+
+
+def _create_bot(db_session, owner: User, **overrides) -> BotInstance:
+    bot_data = {
+        "user_id": owner.id,
+        "status": "running",
+        "config": _BOT_CONFIG,
+        "current_balance": 1000.0,
+        "extra_metadata": {"trading_pair": "BTCUSDT", "interval": "1h"},
+    }
+    bot_data.update(overrides)
+    bot = BotsRepo(db_session).upsert_bot(bot_data)
+    db_session.flush()
+    return bot
 
 
 class TestLiveBotDatabase:
     """Test LiveTradingBot database integration using isolated test database."""
 
-    def test_bot_initialization_database(self, db_session):
-        """Test bot instance creation in database."""
-        bots_repo = BotsRepo(db_session)
+    def test_bot_initialization_database(self, db_session, owner):
+        """A new bot gets a database-assigned integer id and can be read back."""
+        bot = _create_bot(db_session, owner)
 
-        # Create a bot instance
-        bot_id = "test_bot"
-        bot_data = {
-            "id": bot_id,
-            "type": "paper",
-            "config_file": "test_bot.json",
-            "status": "running",
-            "current_balance": 1000.0,
-            "extra_metadata": {"trading_pair": "BTCUSDT", "interval": "1h"},
-        }
+        assert isinstance(bot.id, int)
+        retrieved = db_session.get(BotInstance, bot.id)
+        assert retrieved is not None
+        assert retrieved.user_id == owner.id
+        assert retrieved.config == _BOT_CONFIG
 
-        bot_instance = bots_repo.upsert_bot(bot_data)
+    def test_upsert_updates_existing_bot(self, db_session, owner):
+        """Upserting with an existing id updates that bot instead of creating a new one."""
+        bot = _create_bot(db_session, owner)
+
+        updated = BotsRepo(db_session).upsert_bot({"id": bot.id, "status": "stopped", "error_count": 2})
         db_session.flush()
 
-        # Verify bot instance was created
-        assert bot_instance is not None
-        assert bot_instance.id == bot_id
-        print(f"✅ Bot ID: {bot_instance.id}")
+        assert updated.id == bot.id
+        assert updated.status == "stopped"
+        assert updated.error_count == 2
+        assert db_session.query(BotInstance).filter(BotInstance.user_id == owner.id).count() == 1
 
-        # Verify we can retrieve it
-        retrieved_bot = db_session.get(BotInstance, bot_id)
-        assert retrieved_bot is not None
-        print(f"✅ Bot instance created in database: {retrieved_bot.id}")
-
-    def test_bot_id_naming(self, db_session):
-        """Test that bot_id uses config filename correctly."""
-        bots_repo = BotsRepo(db_session)
-
-        config_file = "test_bot.json"
-        bot_id = config_file  # Bot ID should match config filename
-
-        bot_data = {
-            "id": bot_id,
-            "type": "paper",
-            "config_file": config_file,
-            "status": "running",
-            "current_balance": 1000.0,
-        }
-
-        bot = bots_repo.upsert_bot(bot_data)
-        db_session.flush()
-
-        # Verify bot_id is the config filename
-        assert bot.id == config_file
-        print(f"✅ Bot ID correctly set to config filename: {bot.id}")
-
-    def test_restart_recovery(self, db_session):
-        """Test that bot can recover open positions on restart."""
-        bots_repo = BotsRepo(db_session)
+    def test_restart_recovery(self, db_session, owner):
+        """An open trade recorded for a bot is found again when the bot restarts."""
+        bot = _create_bot(db_session, owner)
+        trading_pair = "BTCUSDT"
         trades_repo = TradesRepo(db_session)
 
-        config_file = "test_bot.json"
-        bot_id = config_file
-        trading_pair = "BTCUSDT"
-
-        # Create bot instance
-        bot_data = {
-            "id": bot_id,
-            "type": "paper",
-            "config_file": config_file,
-            "status": "running",
-        }
-        bots_repo.upsert_bot(bot_data)
+        trades_repo.add(
+            {
+                "bot_id": bot.id,
+                "trade_type": "paper",
+                "strategy_name": "TestStrategy",
+                "entry_logic_name": "RSIEntry",
+                "exit_logic_name": "ATRExit",
+                "symbol": trading_pair,
+                "interval": "1h",
+                "entry_time": datetime.now(UTC),
+                "buy_order_created": datetime.now(UTC),
+                "entry_price": 50000.0,
+                "entry_value": 1000.0,
+                "size": 0.02,
+                "direction": "long",
+                "status": "open",
+                "extra_metadata": {"test": True},
+            }
+        )
         db_session.flush()
-
-        # Create a test open trade
-        trade_data = {
-            "bot_id": bot_id,
-            "trade_type": "paper",
-            "strategy_name": "TestStrategy",
-            "entry_logic_name": "RSIEntry",
-            "exit_logic_name": "ATRExit",
-            "symbol": trading_pair,
-            "interval": "1h",
-            "entry_time": datetime.now(UTC),
-            "buy_order_created": datetime.now(UTC),
-            "entry_price": 50000.0,
-            "entry_value": 1000.0,
-            "size": 0.02,
-            "direction": "long",
-            "status": "open",
-            "extra_metadata": {"test": True},
-        }
-
-        trade = trades_repo.add(trade_data)
-        db_session.flush()
-        print(f"✅ Created test open trade: {trade.id}")
 
         # Simulate restart - load open positions
-        open_trades = [t for t in trades_repo.open_trades(trading_pair) if t.bot_id == bot_id]
+        open_trades = [t for t in trades_repo.open_trades(trading_pair) if t.bot_id == bot.id]
 
         assert len(open_trades) == 1
-        print(f"✅ Found {len(open_trades)} open trade on restart")
-
-        # Verify trade details
-        open_trade = open_trades[0]
-        assert open_trade.symbol == trading_pair
-        assert open_trade.status == "open"
-        print(f"✅ Open trade details: {open_trade.symbol} @ {open_trade.entry_price}")
+        assert open_trades[0].symbol == trading_pair
+        assert open_trades[0].status == "open"
 
 
 if __name__ == "__main__":
