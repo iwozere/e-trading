@@ -23,10 +23,30 @@ Functions:
 - process_binance_ticker: Process ticker data from WebSocket
 """
 
-import math
+from decimal import ROUND_DOWN, Decimal
 from typing import Any, Dict, List, Tuple
 
 from src.notification.logger import setup_logger
+
+
+def _round_down_to_step(value: float, step: str) -> float:
+    """
+    Round ``value`` down to a multiple of ``step`` in decimal arithmetic.
+
+    Float division misfires on Binance steps: ``0.001 / 0.00001`` is ``99.999...`` (floors to 99),
+    and ``str(1e-05)`` has no ``"."`` so the old precision guess rounded the result to 0.
+
+    Args:
+        value: Quantity or price to adjust.
+        step: Step from the exchange filter, as its original string (e.g. ``"0.00001000"``).
+
+    Returns:
+        The largest multiple of ``step`` not above ``value``.
+    """
+    step_dec = Decimal(str(step))
+    steps = (Decimal(str(value)) / step_dec).to_integral_value(rounding=ROUND_DOWN)
+    return float(steps * step_dec)
+
 
 _logger = setup_logger(__name__)
 
@@ -100,12 +120,7 @@ class BinanceSymbolValidator:
 
         # Adjust quantity to step size
         if step_size > 0:
-            # Calculate precision from step size
-            precision = len(str(step_size).split(".")[-1]) if "." in str(step_size) else 0
-
-            # Adjust quantity to nearest valid step
-            adjusted_qty = math.floor(quantity / step_size) * step_size
-            adjusted_qty = round(adjusted_qty, precision)
+            adjusted_qty = _round_down_to_step(quantity, lot_filter["stepSize"])
 
             if adjusted_qty < min_qty:
                 return False, f"Adjusted quantity {adjusted_qty} below minimum {min_qty}", adjusted_qty
@@ -145,12 +160,7 @@ class BinanceSymbolValidator:
 
         # Adjust price to tick size
         if tick_size > 0:
-            # Calculate precision from tick size
-            precision = len(str(tick_size).split(".")[-1]) if "." in str(tick_size) else 0
-
-            # Adjust price to nearest valid tick
-            adjusted_price = math.floor(price / tick_size) * tick_size
-            adjusted_price = round(adjusted_price, precision)
+            adjusted_price = _round_down_to_step(price, price_filter["tickSize"])
 
             if adjusted_price < min_price:
                 return False, f"Adjusted price {adjusted_price} below minimum {min_price}", adjusted_price

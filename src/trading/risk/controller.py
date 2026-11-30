@@ -6,6 +6,9 @@ from src.trading.risk.post_trade import pnl_attribution, risk_reporting, trade_a
 from src.trading.risk.pre_trade import correlation_check, exposure_limits, position_sizing
 from src.trading.risk.real_time import drawdown_control, stop_loss_manager, volatility_scaling
 
+# Rounding slack when an exit size is compared with the held size.
+_EXIT_SIZE_TOLERANCE = 1e-6
+
 
 class RiskController:
     def __init__(self, config: Dict):
@@ -56,34 +59,25 @@ class RiskController:
             return size
         return 0.0
 
-    def pre_exit_checks(
-        self,
-        account_equity: float,
-        current_exposures: Dict[str, float],
-        symbol: str,
-        exit_size: float,
-        exit_price: float,
-    ) -> bool:
+    def pre_exit_checks(self, held_size: float, exit_size: float, exit_price: float) -> bool:
         """
-        Light-weight risk gate before closing a position (symmetric with pre-trade).
-        Blocks obvious errors (size/price), fat-finger exits vs. recorded exposure,
-        and portfolio exposure sanity checks.
+        Sanity gate before closing a position.
+
+        Exits reduce risk, so only malformed orders are blocked: a non-positive size or
+        price, or a size larger than the position (a fat-finger that would open a short).
+        Profit, loss and portfolio exposure never block an exit.
+
+        Args:
+            held_size: Units currently held in the position.
+            exit_size: Units the exit order would sell.
+            exit_price: Expected exit price.
+
+        Returns:
+            True if the exit may be sent.
         """
-        if exit_size <= 0 or exit_price <= 0 or account_equity <= 0:
+        if held_size <= 0 or exit_size <= 0 or exit_price <= 0:
             return False
-        sym_exp = current_exposures.get(symbol) or 0.0
-        if sym_exp <= 0:
-            return False
-        notional = exit_size * exit_price
-        if notional > sym_exp * 1.01 + 1e-6:
-            return False
-        max_frac = float(self.config.get("max_single_trade_notional_fraction", 1.0))
-        if max_frac < 1.0 and notional > max_frac * account_equity + 1e-9:
-            return False
-        return exposure_limits.check_portfolio_limit(
-            current_exposures=current_exposures,
-            max_portfolio_exposure=self.config.get("max_portfolio_exposure", 1e7),
-        )
+        return exit_size <= held_size * (1.0 + _EXIT_SIZE_TOLERANCE)
 
     # --- REAL-TIME PHASE ---
     def real_time_adjustments(

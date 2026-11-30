@@ -22,6 +22,30 @@ from src.trading.broker.ibkr_broker import IBKRBroker
 from src.trading.broker.ibkr_utils import IBKRCommissionCalculator, IBKRContractManager, create_ibkr_config_template
 
 
+def _mock_ib() -> Mock:
+    """Mock ``IB`` client with the async calls the broker awaits (connect, account summary, qualify)."""
+    mock_ib = Mock()
+    mock_ib.connectAsync = AsyncMock(return_value=None)
+    mock_ib.isConnected.return_value = True
+    mock_ib.disconnect.return_value = None
+    mock_ib.accountSummaryAsync = AsyncMock(return_value=[])
+    mock_ib.portfolio.return_value = []
+    mock_ib.positions.return_value = []
+    mock_ib.openTrades.return_value = []
+    mock_ib.reqMktData.return_value = Mock()
+    mock_ib.cancelMktData.return_value = None
+    qualified = Mock(conId=265598, symbol="AAPL")
+    mock_ib.qualifyContractsAsync = AsyncMock(return_value=[qualified])
+    return mock_ib
+
+
+@pytest.fixture(autouse=True)
+def _no_connect_pause():
+    """Skip the 2 s settle pause in IBKRBroker.connect()."""
+    with patch("src.trading.broker.ibkr_broker.asyncio.sleep", new=AsyncMock()):
+        yield
+
+
 class TestIBKRBroker:
     """Test cases for IBKRBroker class."""
 
@@ -42,6 +66,9 @@ class TestIBKRBroker:
                 "latency_simulation": True,
                 "min_latency_ms": 5,
                 "max_latency_ms": 50,
+                # Deterministic fills: random partial fills / rejects made these tests flaky.
+                "partial_fill_probability": 0.0,
+                "reject_probability": 0.0,
             },
             "notifications": {
                 "position_opened": True,
@@ -72,16 +99,7 @@ class TestIBKRBroker:
     @pytest.fixture
     def mock_ib_client(self):
         """Mock IB client fixture."""
-        mock_ib = Mock()
-        mock_ib.connect.return_value = None
-        mock_ib.isConnected.return_value = True
-        mock_ib.disconnect.return_value = None
-        mock_ib.accountSummary.return_value = []
-        mock_ib.portfolio.return_value = []
-        mock_ib.positions.return_value = []
-        mock_ib.reqMktData.return_value = Mock()
-        mock_ib.cancelMktData.return_value = None
-        return mock_ib
+        return _mock_ib()
 
     @pytest.fixture
     def paper_broker(self, paper_config, mock_ib_client):
@@ -134,7 +152,7 @@ class TestIBKRBroker:
         result = await paper_broker.connect()
         assert result is True
         assert paper_broker.is_connected is True
-        paper_broker.ib.connect.assert_called_once_with("127.0.0.1", 7497, clientId=1)
+        paper_broker.ib.connectAsync.assert_awaited_once_with("127.0.0.1", 7497, clientId=1)
 
     @pytest.mark.asyncio
     async def test_connection_live_mode(self, live_broker):
@@ -142,7 +160,8 @@ class TestIBKRBroker:
         result = await live_broker.connect()
         assert result is True
         assert live_broker.is_connected is True
-        live_broker.ib.connect.assert_called_once_with("127.0.0.1", 4001, clientId=1)
+        live_broker.ib.connectAsync.assert_awaited_once_with("127.0.0.1", 4001, clientId=1)
+        live_broker.ib.openTrades.assert_called()  # working orders re-attached after a restart
 
     def test_contract_creation(self, paper_broker):
         """Test IBKR contract creation."""
@@ -153,7 +172,8 @@ class TestIBKRBroker:
 
         # Test forex contract
         forex_contract = paper_broker._create_contract("EURUSD", "CASH")
-        assert forex_contract.symbol == "EURUSD"
+        # IBKR splits a pair into symbol (base) and currency (quote).
+        assert forex_contract.symbol + forex_contract.currency == "EURUSD"
         assert forex_contract.secType == "CASH"
 
     @pytest.mark.asyncio
@@ -206,6 +226,57 @@ class TestIBKRBroker:
                 assert order_id == order.order_id
                 assert order.status == OrderStatus.PENDING
                 assert order.metadata["ibkr_order_id"] == 12345
+                live_broker.ib.qualifyContractsAsync.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_live_order_not_resent(self, live_broker):
+        """An order whose orderRef is already working at IBKR is not placed again."""
+        working = Mock()
+        working.order = Mock(orderRef="bot1-b-abc", orderId=777)
+        live_broker.ib.openTrades.return_value = [working]
+        order = Order(symbol="AAPL", side=OrderSide.BUY, order_type=OrderType.MARKET, quantity=10, client_order_id="bot1-b-abc")
+
+        await live_broker.place_order(order)
+
+        live_broker.ib.placeOrder.assert_not_called()
+        assert order.metadata["ibkr_order_id"] == 777
+
+    @pytest.mark.asyncio
+    async def test_live_order_unqualified_contract_rejected(self, live_broker):
+        """A symbol IBKR cannot resolve is rejected before any order is sent."""
+        live_broker.ib.qualifyContractsAsync = AsyncMock(return_value=[])
+        order = Order(symbol="NOPE", side=OrderSide.BUY, order_type=OrderType.MARKET, quantity=10)
+
+        await live_broker.place_order(order)
+
+        assert order.status == OrderStatus.REJECTED
+        live_broker.ib.placeOrder.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_live_order_blocked_by_kill_switch(self, live_broker, monkeypatch):
+        """The kill switch stops live orders before they reach IBKR."""
+        monkeypatch.setenv("TRADING_KILL_SWITCH", "1")
+        order = Order(symbol="AAPL", side=OrderSide.BUY, order_type=OrderType.MARKET, quantity=10)
+
+        await live_broker.place_order(order)
+
+        assert order.status == OrderStatus.REJECTED
+        assert "Kill switch" in order.metadata["rejection_reason"]
+        live_broker.ib.placeOrder.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_live_order_status_reports_fill(self, live_broker):
+        """get_order_status carries IBKR fill size and price on the Order fields."""
+        trade = Mock()
+        trade.orderStatus = Mock(status="Submitted", filled=40.0, remaining=60.0, avgFillPrice=101.5)
+        trade.order = Mock(action="BUY", totalQuantity=100.0, lmtPrice=0.0, orderType="MKT", orderRef="ref1")
+        trade.contract = Mock(symbol="AAPL")
+        live_broker.ibkr_orders["oid"] = trade
+
+        status = await live_broker.get_order_status("oid")
+
+        assert status.status == OrderStatus.PARTIALLY_FILLED
+        assert status.filled_quantity == 40.0 and status.average_price == 101.5
 
     @pytest.mark.asyncio
     async def test_order_validation_ibkr_rules(self, paper_broker):
@@ -234,7 +305,8 @@ class TestIBKRBroker:
         for symbol, asset_class in assets:
             contract = paper_broker._create_contract(symbol, asset_class)
             assert contract is not None
-            assert contract.symbol == symbol
+            pair = contract.symbol + contract.currency if asset_class == "CASH" else contract.symbol
+            assert pair == symbol
 
     @pytest.mark.asyncio
     async def test_market_data_subscription(self, paper_broker):
@@ -356,7 +428,7 @@ class TestIBKRUtils:
         manager = IBKRContractManager()
 
         contract = manager.create_forex_contract("EUR")
-        assert contract.symbol == "EURUSD"
+        assert contract.symbol + contract.currency == "EURUSD"
         assert contract.secType == "CASH"
 
     def test_contract_manager_caching(self):
@@ -449,16 +521,10 @@ class TestIBKRIntegration:
         config = create_ibkr_config_template("paper")
         config["notifications"]["email_enabled"] = False
         config["notifications"]["telegram_enabled"] = False
+        config["paper_trading_config"].update(partial_fill_probability=0.0, reject_probability=0.0)
 
         with patch("src.trading.broker.ibkr_broker.IB") as mock_ib_class:
-            mock_ib = Mock()
-            mock_ib.connect.return_value = None
-            mock_ib.isConnected.return_value = True
-            mock_ib.accountSummary.return_value = []
-            mock_ib.portfolio.return_value = []
-            mock_ib.positions.return_value = []
-            mock_ib.reqMktData.return_value = Mock()
-            mock_ib_class.return_value = mock_ib
+            mock_ib_class.return_value = _mock_ib()
 
             broker = IBKRBroker(host="127.0.0.1", port=7497, client_id=1, config=config)
 

@@ -26,6 +26,21 @@ from src.trading.broker.binance_utils import (
 )
 
 
+def _use_exchange_info(broker: BinanceBroker, exchange_info: dict) -> None:
+    """Give the broker trading rules without the network: same cache shape as ``_load_exchange_info``."""
+    setattr(broker, "exchange_info", exchange_info)
+    broker.symbol_filters = {
+        info["symbol"]: {
+            "status": info["status"],
+            "baseAsset": info["baseAsset"],
+            "quoteAsset": info["quoteAsset"],
+            "filters": {f["filterType"]: f for f in info["filters"]},
+        }
+        for info in exchange_info["symbols"]
+    }
+    setattr(broker, "_load_exchange_info", AsyncMock())
+
+
 class TestBinanceBroker:
     """Test cases for BinanceBroker class."""
 
@@ -45,6 +60,9 @@ class TestBinanceBroker:
                 "latency_simulation": True,
                 "min_latency_ms": 20,
                 "max_latency_ms": 100,
+                # Deterministic fills: random partial fills / rejects made these tests flaky.
+                "partial_fill_probability": 0.0,
+                "reject_probability": 0.0,
             },
             "notifications": {
                 "position_opened": True,
@@ -113,8 +131,7 @@ class TestBinanceBroker:
             mock_client.return_value.get_exchange_info.return_value = mock_exchange_info
 
             broker = BinanceBroker(api_key="test_key", api_secret="test_secret", config=paper_config)
-            broker.exchange_info = mock_exchange_info
-            broker._load_exchange_info = AsyncMock()
+            _use_exchange_info(broker, mock_exchange_info)
             return broker
 
     @pytest.fixture
@@ -125,8 +142,7 @@ class TestBinanceBroker:
             mock_client.return_value.get_exchange_info.return_value = mock_exchange_info
 
             broker = BinanceBroker(api_key="test_key", api_secret="test_secret", config=live_config)
-            broker.exchange_info = mock_exchange_info
-            broker._load_exchange_info = AsyncMock()
+            _use_exchange_info(broker, mock_exchange_info)
             return broker
 
     def test_broker_initialization_paper_mode(self, paper_broker):
@@ -198,7 +214,11 @@ class TestBinanceBroker:
 
         mock_response = {"orderId": 12345, "symbol": "BTCUSDT", "status": "NEW", "clientOrderId": order.client_order_id}
 
-        with patch.object(live_broker.client, "create_order", return_value=mock_response):
+        # A market order's notional check needs the current price (no network in tests).
+        with (
+            patch.object(live_broker.client, "create_order", return_value=mock_response),
+            patch.object(live_broker, "_fetch_current_price", new=AsyncMock(return_value=50_000.0)),
+        ):
             order_id = await live_broker.place_order(order)
 
             assert order_id == order.order_id
@@ -511,6 +531,8 @@ class TestBinanceIntegration:
             # Place sell order
             sell_order = Order(symbol="BTCUSDT", side=OrderSide.SELL, order_type=OrderType.MARKET, quantity=0.001)
 
+            # Paper fills read the cached market price first, so move the cache, not just the fetch.
+            broker.update_market_data_cache("BTCUSDT", 51000.0)
             with patch.object(broker, "_fetch_current_price", return_value=51000.0):
                 sell_order_id = await broker.place_order(sell_order)
                 assert sell_order_id == sell_order.order_id

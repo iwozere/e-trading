@@ -190,6 +190,8 @@ class IBKRBroker(BaseBroker, PaperTradingMixin):
 
             # Load account information
             await self._load_account_info()
+            if not self.paper_trading_enabled:
+                self._load_open_trades()
 
             # Start market data updates if in paper trading mode
             if self.paper_trading_enabled:
@@ -261,6 +263,19 @@ class IBKRBroker(BaseBroker, PaperTradingMixin):
         except Exception:
             _logger.exception("Failed to load IBKR account info:")
 
+    def _load_open_trades(self) -> None:
+        """
+        Re-attach orders still working at IBKR (e.g. after a restart), keyed by their ``orderRef``.
+
+        Without this a restarted process forgets its working orders: it can neither track their
+        fills nor see them in the duplicate check, and may send the same order again.
+        """
+        open_trades = [t for t in self.ib.openTrades() if t.order.orderRef]
+        for trade in open_trades:
+            self.ibkr_orders.setdefault(trade.order.orderRef, trade)
+        if open_trades:
+            _logger.warning("Re-attached %d working IBKR orders from before this session", len(open_trades))
+
     def _get_symbol_from_contract(self, contract: Contract) -> str:
         """Extract symbol from IBKR contract."""
         if hasattr(contract, "symbol"):
@@ -307,6 +322,9 @@ class IBKRBroker(BaseBroker, PaperTradingMixin):
             return
 
         try:
+            # The worker runs in a thread, where asyncio.get_event_loop() has no loop (Python 3.12+);
+            # paper fills are scheduled on the loop that owns the IB connection.
+            owner_loop = asyncio.get_running_loop()
 
             def market_data_worker():
                 """Worker thread for market data updates."""
@@ -323,7 +341,7 @@ class IBKRBroker(BaseBroker, PaperTradingMixin):
                         if hasattr(self, "market_data_cache") and self.market_data_cache:
                             market_data = {symbol: data["price"] for symbol, data in self.market_data_cache.items()}
                             asyncio.run_coroutine_threadsafe(
-                                self.process_pending_paper_orders(market_data), asyncio.get_event_loop()
+                                self.process_pending_paper_orders(market_data), owner_loop
                             )
 
                         time.sleep(1)  # Update every second
@@ -451,17 +469,62 @@ class IBKRBroker(BaseBroker, PaperTradingMixin):
             _logger.exception("Error validating IBKR order:")
             return False, f"Validation error: {str(e)}"
 
+    async def _qualified_contract(self, symbol: str) -> Contract | None:
+        """
+        Return a contract resolved by IBKR (conId filled), cached per symbol.
+
+        An unqualified ``Stock(symbol, "SMART", "USD")`` can be ambiguous or wrong; IBKR then
+        rejects the order or, worse, routes it to an unintended listing.
+        """
+        cached = self.contracts.get(symbol)
+        if cached is not None and cached.conId:
+            return cached
+        qualified = await self.ib.qualifyContractsAsync(self._create_contract(symbol))
+        contract = qualified[0] if qualified else None
+        if contract is None or not contract.conId:
+            return None
+        self.contracts[symbol] = contract
+        return contract
+
+    def _find_submitted_trade(self, client_order_id: str | None) -> Trade | None:
+        """Return the IBKR trade already submitted under ``client_order_id`` (sent as ``orderRef``), if any."""
+        if not client_order_id:
+            return None
+        for trade in self.ibkr_orders.values():
+            if trade.order.orderRef == client_order_id:
+                return trade
+        for trade in self.ib.openTrades():
+            if trade.order.orderRef == client_order_id:
+                return trade
+        return None
+
     async def _place_live_order(self, order: Order) -> str:
-        """Place a live order on IBKR."""
+        """Place a live order on IBKR (qualified contract, live guard, no duplicate submission)."""
         if order.order_id is None:
             raise ValueError("Order ID cannot be None")
         try:
-            # Get or create contract
-            if order.symbol not in self.contracts:
-                contract = self._create_contract(order.symbol)
-                self.contracts[order.symbol] = contract
-            else:
-                contract = self.contracts[order.symbol]
+            existing = self._find_submitted_trade(order.client_order_id)
+            if existing is not None:
+                _logger.warning("Order %s already submitted to IBKR (orderRef %s) - not resending", order.order_id, order.client_order_id)
+                self.ibkr_orders[order.order_id] = existing
+                order.metadata["ibkr_order_id"] = existing.order.orderId
+                order.status = OrderStatus.PENDING
+                return order.order_id
+
+            allowed, reason = self.check_live_order_guard(order)
+            if not allowed:
+                order.status = OrderStatus.REJECTED
+                order.metadata["rejection_reason"] = reason
+                _logger.error("Live order %s blocked: %s", order.order_id, reason)
+                await self.notify_error(f"Live order blocked: {reason}", {"order_id": order.order_id})
+                return order.order_id
+
+            contract = await self._qualified_contract(order.symbol)
+            if contract is None:
+                order.status = OrderStatus.REJECTED
+                order.metadata["rejection_reason"] = f"IBKR could not qualify a contract for {order.symbol}"
+                _logger.error("Live order %s rejected: no qualified contract for %s", order.order_id, order.symbol)
+                return order.order_id
 
             # Create IBKR order
             ibkr_order = self._create_ibkr_order(order)
@@ -574,14 +637,20 @@ class IBKRBroker(BaseBroker, PaperTradingMixin):
                     ib_status = trade.orderStatus.status
 
                     status_map = {
+                        "ApiPending": OrderStatus.PENDING,
                         "Submitted": OrderStatus.PENDING,
                         "PreSubmitted": OrderStatus.PENDING,
                         "PendingSubmit": OrderStatus.PENDING,
                         "PendingCancel": OrderStatus.PENDING,
                         "Filled": OrderStatus.FILLED,
                         "Cancelled": OrderStatus.CANCELLED,
+                        "ApiCancelled": OrderStatus.CANCELLED,
                         "Inactive": OrderStatus.REJECTED,
                     }
+                    status = status_map.get(ib_status, OrderStatus.PENDING)
+                    filled = float(trade.orderStatus.filled or 0.0)
+                    if status == OrderStatus.PENDING and filled > 0:
+                        status = OrderStatus.PARTIALLY_FILLED
 
                     order_type_map = {
                         "MKT": OrderType.MARKET,
@@ -599,7 +668,10 @@ class IBKRBroker(BaseBroker, PaperTradingMixin):
                         price=trade.order.lmtPrice if trade.order.lmtPrice > 0 else None,
                         order_type=order_type,
                         order_id=order_id,
-                        status=status_map.get(ib_status, OrderStatus.PENDING),
+                        client_order_id=trade.order.orderRef or None,
+                        status=status,
+                        filled_quantity=filled,
+                        average_price=float(trade.orderStatus.avgFillPrice) if filled > 0 else None,
                     )
 
                     # Add execution details

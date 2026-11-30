@@ -30,10 +30,13 @@ Backtrader Integration:
 
 import asyncio
 import math
+import os
 import random
+import threading
 import uuid
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from src.notification.logger import setup_logger
@@ -320,6 +323,15 @@ class BaseBroker(ABC):
         # instead of the hardcoded $100 placeholder.
         self._current_bar_prices: Dict[str, float] = {}
 
+        # Live-order guard (kill switch + notional caps), see check_live_order_guard().
+        live_limits = config.get("live_limits", {}) or {}
+        self._kill_switch_file: str | None = live_limits.get("kill_switch_file")
+        self._max_order_notional: float | None = live_limits.get("max_order_notional")
+        self._max_daily_notional: float | None = live_limits.get("max_daily_notional")
+        self._daily_notional_day: str | None = None
+        self._daily_notional_used = 0.0
+        self._live_guard_lock = threading.Lock()
+
         # Execution metrics tracking
         self.execution_metrics: List[ExecutionMetrics] = []
         self.total_executions = 0
@@ -414,6 +426,55 @@ class BaseBroker(ABC):
     def get_name(self) -> str:
         """Get broker name."""
         return self.name
+
+    def kill_switch_active(self) -> bool:
+        """
+        True when live order submission is halted.
+
+        The switch is on when the ``TRADING_KILL_SWITCH`` environment variable is ``1``/``true``,
+        or when the file named by ``live_limits.kill_switch_file`` exists (``touch`` it to halt,
+        delete it to resume — no restart needed).
+        """
+        if os.environ.get("TRADING_KILL_SWITCH", "").strip().lower() in ("1", "true", "yes"):
+            return True
+        return bool(self._kill_switch_file) and Path(str(self._kill_switch_file)).exists()
+
+    def check_live_order_guard(self, order: Order) -> Tuple[bool, str]:
+        """
+        Last check before a live order leaves the process, and reserve its notional.
+
+        Blocks every live order while the kill switch is on, and enforces the optional
+        ``live_limits.max_order_notional`` / ``max_daily_notional`` caps (UTC day). The notional
+        uses the limit price, else ``metadata["reference_price"]``; with a cap configured and no
+        price known the order is refused, since its size cannot be checked.
+
+        Args:
+            order: Order about to be sent.
+
+        Returns:
+            ``(allowed, reason)``; when allowed, the notional is counted against the daily cap.
+        """
+        if self.kill_switch_active():
+            return False, "Kill switch is active - live orders are halted"
+        if self._max_order_notional is None and self._max_daily_notional is None:
+            return True, "ok"
+        price = order.price or order.metadata.get("reference_price") or self._current_bar_prices.get(order.symbol)
+        if not price or price <= 0:
+            return False, "No price to check the order notional against live limits"
+        notional = float(price) * float(order.quantity)
+        if self._max_order_notional is not None and notional > float(self._max_order_notional):
+            return False, f"Order notional {notional:.2f} exceeds max_order_notional {self._max_order_notional}"
+        with self._live_guard_lock:
+            today = datetime.now(UTC).date().isoformat()
+            if self._daily_notional_day != today:
+                self._daily_notional_day, self._daily_notional_used = today, 0.0
+            if self._max_daily_notional is not None and self._daily_notional_used + notional > float(self._max_daily_notional):
+                return False, (
+                    f"Daily notional {self._daily_notional_used + notional:.2f} would exceed "
+                    f"max_daily_notional {self._max_daily_notional}"
+                )
+            self._daily_notional_used += notional
+        return True, "ok"
 
     def is_backtrader_mode(self) -> bool:
         """Check if this broker is running in backtrader mode."""

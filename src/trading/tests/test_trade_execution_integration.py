@@ -102,12 +102,7 @@ def _make_bot(
         trade_notification_hook=_hook,
     )
 
-    # Disable the risk controller so tests are not gated by risk checks.
-    # The risk controller blocks SELL when exit notional > entry notional × 1.01
-    # (pre_exit_checks), which would reject a profitable +10 % trade.
-    # Risk controller logic is tested separately; here we test execution paths.
-    object.__setattr__(bot, "risk_controller", None)
-
+    # The real risk controller stays on: a profitable exit must pass pre_exit_checks.
     return bot, repo
 
 

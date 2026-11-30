@@ -79,6 +79,11 @@ class StrategyInstance:
                 self.broker = get_broker(broker_config)
                 if not self.broker:
                     raise Exception("Failed to create broker")
+                # Live orders, positions and fills need a session; without this the first
+                # order would hit a disconnected client. (Paper bots simulate fills in
+                # BaseTradingBot and never call the broker.)
+                if self._is_live() and not await self.broker.connect():
+                    raise RuntimeError(f"Failed to connect broker {broker_config.get('type')}")
 
                 _logger.info(
                     "Created broker for %s: %s (mode: %s)",
@@ -99,6 +104,10 @@ class StrategyInstance:
             # Create the trading bot
             if not await self._create_trading_bot():
                 raise RuntimeError("Failed to create trading bot")
+            if self._is_live() and self.broker is not None and self.trading_bot is not None:
+                # execute_trade runs in worker threads; broker coroutines must run on this loop.
+                self.trading_bot.attach_broker_loop(asyncio.get_running_loop())
+                await self.trading_bot.reconcile_with_broker()
 
             # Setup Backtrader
             if not self._setup_backtrader(strategy_class):
@@ -150,6 +159,10 @@ class StrategyInstance:
             except Exception:
                 pass
             return False
+
+    def _is_live(self) -> bool:
+        """True when this instance trades real money (``broker.trading_mode`` other than ``paper``)."""
+        return self.config["broker"].get("trading_mode", "paper") != "paper"
 
     def _start_threads(self):
         """Start monitoring and heartbeat threads."""

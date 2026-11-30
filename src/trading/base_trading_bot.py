@@ -2,7 +2,9 @@
 Base Trading Bot Module
 ----------------------
 
-This module defines the BaseTradingBot class, which provides a framework for implementing trading bots with signal processing, trade execution, position management, and notification capabilities. It is designed to be subclassed by specific strategy bots and supports integration with notification systems (Telegram, email).
+This module defines the BaseTradingBot class, which provides a framework for implementing trading bots with signal
+processing, trade execution, position management, and notification capabilities. It is designed to be subclassed by
+specific strategy bots and supports integration with notification systems (Telegram, email).
 
 Main Features:
 - Signal processing and trade execution logic
@@ -18,6 +20,7 @@ Classes:
 import asyncio
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -32,6 +35,7 @@ from src.notification.service.client import (
     NotificationServiceError,
 )
 from src.trading.broker.base_broker import PositionNotificationManager
+from src.trading.broker.models import Order, OrderSide, OrderStatus, OrderType
 from src.trading.constants import TRADING_STATE_DIR
 from src.trading.dto.created_trade import CreatedTrade
 from src.trading.risk.controller import RiskController
@@ -45,6 +49,27 @@ from src.trading.trading_notification_recipient import get_trading_bot_notificat
 
 # Keys that must be redacted from notification/log messages
 _SENSITIVE_KEYS = {"key", "secret", "token", "password", "api_key", "api_secret"}
+
+# Order states after which the broker will not fill any more of the order.
+_FINAL_ORDER_STATUSES = frozenset({OrderStatus.FILLED, OrderStatus.CANCELLED, OrderStatus.REJECTED, OrderStatus.EXPIRED})
+
+
+def _order_log_record(order: Order) -> Dict[str, Any]:
+    """JSON-safe summary of a broker order for ``orders.json`` (broker metadata can hold live objects)."""
+    return {
+        "order_id": order.order_id,
+        "client_order_id": order.client_order_id,
+        "symbol": order.symbol,
+        "side": order.side.value,
+        "order_type": order.order_type.value,
+        "quantity": order.quantity,
+        "price": order.price,
+        "status": order.status.value,
+        "filled_quantity": order.filled_quantity,
+        "average_price": order.average_price,
+        "rejection_reason": order.metadata.get("rejection_reason"),
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
 
 
 def is_file_based_simulation_config(config: Dict[str, Any]) -> bool:
@@ -130,6 +155,10 @@ class BaseTradingBot:
         self.broker = broker
         self.paper_trading = paper_trading
         self.trade_notification_hook = trade_notification_hook
+        # Loop that owns the broker connection (see attach_broker_loop) and the
+        # one-order-at-a-time gate that stops duplicate orders from overlapping signals.
+        self._broker_loop: asyncio.AbstractEventLoop | None = None
+        self._order_gate = threading.Lock()
 
         # Database integration
         self.bot_id = bot_id or f"bot_{uuid.uuid4().hex[:8]}"
@@ -184,7 +213,8 @@ class BaseTradingBot:
         # Load state (including open positions from database)
         self.load_state()
 
-        self.risk_controller = RiskController(config.get("risk", {}))
+        # StrategyInstance passes the manifest's section as "risk_management"; "risk" is the older key.
+        self.risk_controller = RiskController(config.get("risk") or config.get("risk_management") or {})
 
     def _schedule_notification_to_owner(
         self,
@@ -510,7 +540,6 @@ class BaseTradingBot:
             size = min(size, approved_size)
 
         timestamp = datetime.now(UTC)
-        order = None
 
         sell_position: Dict[str, Any] | None = None
         if trade_type == "sell":
@@ -519,31 +548,179 @@ class BaseTradingBot:
             if sell_position is None:
                 _logger.warning("No active position found for SELL on %s", self.trading_pair)
                 return
-            if self.risk_controller is not None:
-                with self._positions_lock:
-                    current_exposures = {
-                        pair: pos["entry_price"] * pos["size"] for pair, pos in self.active_positions.items()
-                    }
-                eff_size = min(size, sell_position["size"])
-                if not self.risk_controller.pre_exit_checks(
-                    account_equity=self.current_balance,
-                    current_exposures=current_exposures,
-                    symbol=self.trading_pair,
-                    exit_size=eff_size,
-                    exit_price=price,
-                ):
-                    _logger.warning(
-                        "Risk controller blocked SELL for %s (size=%s price=%s)",
-                        self.trading_pair,
-                        eff_size,
-                        price,
-                    )
-                    return
+            # A sell always closes the whole position: the DB record and P&L below are for the
+            # full position, so the order must be for the full position too.
+            size = float(sell_position["size"])
+            if self.risk_controller is not None and not self.risk_controller.pre_exit_checks(
+                held_size=size, exit_size=size, exit_price=price
+            ):
+                _logger.warning("Risk controller blocked SELL for %s (size=%s price=%s)", self.trading_pair, size, price)
+                return
 
+        if not self._order_gate.acquire(blocking=False):
+            _logger.warning("Order already in flight for %s - %s signal skipped", self.trading_pair, trade_type.upper())
+            return
+        try:
+            self._execute_trade_locked(trade_type, price, size, timestamp, sell_position)
+        finally:
+            self._order_gate.release()
+
+    def attach_broker_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        """
+        Set the event loop the broker runs on (the loop that connected it).
+
+        ``execute_trade`` is called from worker threads (Backtrader or the bot loop), while broker
+        methods are coroutines bound to the loop that owns the broker connection, so live orders
+        are submitted to that loop with ``run_coroutine_threadsafe``.
+
+        Args:
+            loop: Running loop that owns the broker connection.
+        """
+        self._broker_loop = loop
+
+    def _run_on_broker_loop(self, coro: Any, timeout: float) -> Any:
+        """Run a broker coroutine on the broker loop from a worker thread and return its result."""
+        loop = self._broker_loop
+        if loop is None or not loop.is_running():
+            coro.close()
+            raise RuntimeError("Live trading needs a running broker event loop - call attach_broker_loop() first")
+        try:
+            on_loop_thread = asyncio.get_running_loop() is loop
+        except RuntimeError:
+            on_loop_thread = False
+        if on_loop_thread:
+            coro.close()
+            raise RuntimeError("execute_trade() must not run on the broker event loop thread (it would deadlock)")
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=timeout)
+
+    def _new_client_order_id(self, trade_type: str) -> str:
+        """Broker-safe unique order reference (<= 36 chars, ``[A-Za-z0-9_-]``) that names the bot and side."""
+        prefix = re.sub(r"[^A-Za-z0-9_-]", "", str(self.bot_id))[:16] or "bot"
+        return f"{prefix}-{trade_type[0]}-{uuid.uuid4().hex[:16]}"
+
+    async def _submit_and_wait(self, order: Order, timeout_s: float, poll_s: float) -> Order:
+        """
+        Place ``order`` and wait for a final state; cancel what is still working at the timeout.
+
+        Returns:
+            The latest broker view of the order (``filled_quantity`` / ``average_price`` set on fills).
+        """
+        broker = self.broker
+        if broker is None:
+            raise RuntimeError("No broker configured for live trading")
+        await broker.place_order(order)
+        latest = order
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_s
+        while latest.status not in _FINAL_ORDER_STATUSES and loop.time() < deadline:
+            await asyncio.sleep(poll_s)
+            latest = await broker.get_order_status(order.order_id) or latest
+        if latest.status not in _FINAL_ORDER_STATUSES:
+            _logger.error("Order %s not final after %.0fs (status %s) - cancelling the rest", order.order_id, timeout_s, latest.status.value)
+            await broker.cancel_order(order.order_id)
+            await asyncio.sleep(poll_s)
+            latest = await broker.get_order_status(order.order_id) or latest
+        return latest
+
+    def _place_live_order(self, trade_type: str, price: float, size: float) -> tuple[float, float, Order] | None:
+        """
+        Send a live order and wait for its fill.
+
+        Order type comes from ``trading.order_type`` (``market`` default, or ``limit`` at the signal
+        price); ``trading.order_timeout_s`` (default 60) bounds the wait.
+
+        Returns:
+            ``(filled_size, fill_price, order)``, or None when nothing was filled (already logged and notified).
+        """
+        trading_cfg = self.config.get("trading", {}) or {}
+        use_limit = str(trading_cfg.get("order_type", "market")).lower() == "limit"
+        order = Order(
+            symbol=self.trading_pair,
+            side=OrderSide.BUY if trade_type == "buy" else OrderSide.SELL,
+            order_type=OrderType.LIMIT if use_limit else OrderType.MARKET,
+            quantity=size,
+            price=price if use_limit else None,
+            client_order_id=self._new_client_order_id(trade_type),
+            metadata={"reference_price": price, "bot_id": self.bot_id},
+        )
+        timeout_s = float(trading_cfg.get("order_timeout_s", 60.0))
+        poll_s = float(trading_cfg.get("order_poll_s", 0.5))
+        result = self._run_on_broker_loop(self._submit_and_wait(order, timeout_s, poll_s), timeout=timeout_s + 30.0)
+        self.log_order(_order_log_record(result))
+        filled = float(result.filled_quantity or 0.0)
+        if filled <= 0:
+            reason = result.metadata.get("rejection_reason") or result.status.value
+            _logger.error("Live %s order for %s not filled: %s", trade_type.upper(), self.trading_pair, reason)
+            self.notify_error(f"Live {trade_type.upper()} {self.trading_pair} not filled: {reason}")
+            return None
+        fill_price = float(result.average_price or price)
+        return filled, fill_price, result
+
+    async def reconcile_with_broker(self) -> List[str]:
+        """
+        Compare the bot's open position with the broker's after a (re)start.
+
+        A mismatch (an order filled while the bot was down, a manual trade in the same account)
+        is reported, never auto-corrected: the bot cannot tell which side is right.
+
+        Returns:
+            Mismatch messages (empty when both agree or there is no broker).
+        """
+        if self.broker is None:
+            return []
+        positions = await self.broker.get_positions()
+        broker_position = positions.get(self.trading_pair)
+        broker_qty = float(broker_position.quantity) if broker_position is not None else 0.0
+        with self._positions_lock:
+            bot_qty = float(self.active_positions.get(self.trading_pair, {}).get("size", 0.0))
+        if abs(broker_qty - bot_qty) <= 1e-9 * max(1.0, abs(bot_qty)):
+            return []
+        message = f"Position mismatch on {self.trading_pair}: bot has {bot_qty}, broker has {broker_qty} - reconcile manually"
+        _logger.error(message)
+        self.notify_error(message)
+        return [message]
+
+    def _record_partial_exit(self, position: Dict[str, Any], filled: float, price: float) -> None:
+        """
+        Book an exit the broker filled only partly: realise P&L on the filled part, keep the rest open.
+
+        The DB trade stays open (it still holds the original size) and an error alert asks for a
+        manual check, because the remainder needs another exit signal or a manual close.
+        """
+        commission_rate = self.config.get("paper_trading", {}).get("commission_rate", 0.001)
+        net_pnl = (price - position["entry_price"]) * filled - price * filled * commission_rate
+        remaining = float(position["size"]) - filled
+        with self._positions_lock:
+            position["size"] = remaining
+            self.active_positions[self.trading_pair] = position
+        self.current_balance += net_pnl
+        message = (
+            f"Partial exit on {self.trading_pair}: sold {filled} of {filled + remaining} at {price}; "
+            f"{remaining} still open - check the broker position"
+        )
+        _logger.error(message)
+        self.notify_error(message)
+
+    def _execute_trade_locked(
+        self,
+        trade_type: str,
+        price: float,
+        size: float,
+        timestamp: datetime,
+        sell_position: Dict[str, Any] | None,
+    ) -> None:
+        """Place the order (live) and record the resulting trade; caller holds ``_order_gate``."""
+        order: Order | None = None
         try:
             if not self.paper_trading and self.broker:
-                order = self.broker.place_order(self.trading_pair, trade_type.upper(), size, price=price)
-                self.log_order(order)
+                placed = self._place_live_order(trade_type, price, size)
+                if placed is None:
+                    return
+                filled, price, order = placed
+                if trade_type == "sell" and sell_position is not None and filled < size * (1.0 - 1e-9):
+                    self._record_partial_exit(sell_position, filled, price)
+                    return
+                size = filled
 
             if trade_type == "buy":
                 # Create new trade record in database
@@ -914,7 +1091,6 @@ class BaseTradingBot:
                 current_price = self.strategy.get_current_price(pair)
             if current_price is None:
                 continue
-            entry_price = position["entry_price"]
             # Prefer a stop_price recorded at entry time (absolute price level).
             # The sl_atr_mult check below is deliberately disabled because
             # multiplying an ATR multiplier by 100 gives a threshold like -150 %,

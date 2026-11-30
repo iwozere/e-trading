@@ -387,6 +387,13 @@ class BinanceBroker(BaseBroker, PaperTradingMixin):
         """Place a live order on Binance."""
         if order.order_id is None:
             raise ValueError("Order ID cannot be None")
+        allowed, reason = self.check_live_order_guard(order)
+        if not allowed:
+            order.status = OrderStatus.REJECTED
+            order.metadata["rejection_reason"] = reason
+            _logger.error("Live order %s blocked: %s", order.order_id, reason)
+            await self.notify_error(f"Live order blocked: {reason}", {"order_id": order.order_id})
+            return order.order_id
         try:
             # Convert our order format to Binance format
             binance_params = {
@@ -496,7 +503,7 @@ class BinanceBroker(BaseBroker, PaperTradingMixin):
                     symbol = binance_order["symbol"]
                     binance_order_id = binance_order["orderId"]
 
-                    response = await asyncio.to_thread(
+                    await asyncio.to_thread(
                         lambda: self.client.cancel_order(symbol=symbol, orderId=binance_order_id)
                     )
 

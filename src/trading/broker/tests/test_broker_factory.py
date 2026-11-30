@@ -73,7 +73,12 @@ class TestBrokerFactory:
             {"live_trading_confirmed": True, "risk_management": {"max_position_size": 1000.0, "max_daily_loss": 500.0}}
         )
 
-        validated = validate_broker_config(config)
+        # Credentials come from the environment; stub them so the test does not depend on it.
+        with (
+            patch("src.trading.broker.broker_factory._get_binance_key", return_value="key"),
+            patch("src.trading.broker.broker_factory._get_binance_secret", return_value="secret"),
+        ):
+            validated = validate_broker_config(config)
         assert validated["trading_mode"] == "live"
         assert validated["paper_trading"] is False
 
@@ -91,13 +96,16 @@ class TestBrokerFactory:
 
     def test_get_broker_credentials_ibkr(self):
         """Test credential selection for IBKR."""
-        # Paper trading credentials
-        paper_creds = get_broker_credentials("ibkr", "paper")
+        # Ports come from the environment (prod Gateway uses 4002 for paper); stub them.
+        with (
+            patch("src.trading.broker.broker_factory._get_ibkr_paper_port", return_value="7497"),
+            patch("src.trading.broker.broker_factory._get_ibkr_port", return_value="4001"),
+        ):
+            paper_creds = get_broker_credentials("ibkr", "paper")
+            live_creds = get_broker_credentials("ibkr", "live")
+
         assert paper_creds["port"] == 7497  # Paper trading port
         assert paper_creds["paper_trading"] is True
-
-        # Live trading credentials
-        live_creds = get_broker_credentials("ibkr", "live")
         assert live_creds["port"] == 4001  # Live trading port
         assert live_creds["paper_trading"] is False
 
