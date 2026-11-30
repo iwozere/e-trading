@@ -13,7 +13,9 @@ _logger = setup_logger(__name__)
 """
 Data downloader implementation for Polygon.io, fetching historical market data for analysis and backtesting.
 
-This module provides the PolygonDataDownloader class for downloading historical OHLCV (Open, High, Low, Close, Volume) data from Polygon.io. It supports fetching, saving, loading, and updating data for single or multiple symbols, and is suitable for both research and production trading workflows.
+This module provides the PolygonDataDownloader class for downloading historical OHLCV (Open, High, Low, Close, Volume)
+data from Polygon.io. It supports fetching, saving, loading, and updating data for single or multiple symbols, and is
+suitable for both research and production trading workflows.
 
 Main Features:
 - Download historical data for any stock or ticker from Polygon.io (free tier)
@@ -115,7 +117,7 @@ class PolygonDataDownloader(BaseDataDownloader):
             end_str = end_date.strftime("%Y-%m-%d")
             url = f"{self.base_url}/{symbol}/range/1/{timespan}/{start_str}/{end_str}"
             params = {"adjusted": "true", "sort": "asc", "apiKey": self.api_key}
-            response = requests.get(url, params=params)
+            response = requests.get(url, params=params, timeout=30)
             if response.status_code == 429:
                 _logger.warning("Polygon.io rate limit hit for %s (free tier: 5 req/min)", symbol)
                 return None
@@ -184,7 +186,7 @@ class PolygonDataDownloader(BaseDataDownloader):
             ticker_url = f"https://api.polygon.io/v3/reference/tickers/{symbol}"
             ticker_params = {"apiKey": self.api_key}
 
-            ticker_response = requests.get(ticker_url, params=ticker_params)
+            ticker_response = requests.get(ticker_url, params=ticker_params, timeout=30)
             if ticker_response.status_code == 429:
                 raise RuntimeError("Polygon.io API rate limit exceeded")
             if ticker_response.status_code != 200:
@@ -213,7 +215,7 @@ class PolygonDataDownloader(BaseDataDownloader):
             quote_url = f"https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers/{symbol}/quote"
             quote_params = {"apiKey": self.api_key}
 
-            quote_response = requests.get(quote_url, params=quote_params)
+            quote_response = requests.get(quote_url, params=quote_params, timeout=30)
             quote_data = quote_response.json() if quote_response.status_code == 200 else {}
             current_price = quote_data.get("results", {}).get("p", 0.0) if quote_data else 0.0
 

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E-Trading Project Review</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #5d6670; --border: #e3e1da;
+  --accent: #2f5d8a; --keep: #1f7a4d; --warn: #a15c00; --cut: #b03a2e; --code-bg: #f1efe9;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #16181b; --surface: #1e2125; --text: #e6e6e3; --muted: #9aa1a9; --border: #2e3237;
+    --accent: #7fb0e0; --keep: #5cc28f; --warn: #e0a04a; --cut: #ec7b6f; --code-bg: #262a2f;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #16181b; --surface: #1e2125; --text: #e6e6e3; --muted: #9aa1a9; --border: #2e3237;
+  --accent: #7fb0e0; --keep: #5cc28f; --warn: #e0a04a; --cut: #ec7b6f; --code-bg: #262a2f;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 900px; margin: 0 auto; padding: 32px 16px 64px; }
+h1 { font-size: 1.9rem; margin: 0 0 4px; }
+h2 { font-size: 1.35rem; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+h3 { font-size: 1.05rem; margin: 24px 0 8px; }
+.meta { color: var(--muted); margin: 0 0 24px; }
+.summary {
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+  border-radius: 6px; padding: 14px 18px;
+}
+code { font: 0.88em ui-monospace, Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; word-break: break-word; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 0.95rem; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; }
+tr:last-child td { border-bottom: none; }
+.tag { display: inline-block; font-size: 0.8rem; font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.keep { color: var(--keep); } .warn { color: var(--warn); } .cut { color: var(--cut); }
+li { margin: 6px 0; }
+ol.priority li::marker { color: var(--accent); font-weight: 700; }
+.note { color: var(--muted); font-size: 0.92rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>E-Trading Project Review</h1>
+<p class="meta">Trading and architecture review · 2026-11-28 · ~300k lines of Python, 22 <code>src</code> modules, 11 pipelines, 33 data downloaders</p>
+
+<div class="summary">
+<strong>Bottom line:</strong> the plumbing is good and it is far ahead of the trading edge. There is roughly one signal with demonstrated edge (P05) and a lot of infrastructure built around streams that failed validation. The most useful work now is cutting code, measuring results honestly and adding alerts, not building new pipelines.
+</div>
+
+<h2>Trading view</h2>
+<h3>Which pipelines make sense</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Pipeline</th><th>Verdict</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><strong>Signal Ledger</strong></td><td><span class="tag keep">Keep — most valuable asset</span></td><td>Out-of-sample forward returns after costs, judged against VT, with a Newey-West t-stat. Make it the gatekeeper for everything else.</td></tr>
+<tr><td><strong>P05 AI selector</strong></td><td><span class="tag keep">Keep, live-only judgement</span></td><td>An LLM picking stocks on past dates has look-ahead bias: its training data already contains what happened next. Only live forward signals count. P05 was also silent from August to October, so the live sample is still small.</td></tr>
+<tr><td><strong>P24 Falling Knife</strong></td><td><span class="tag warn">Paper only</span></td><td>Failed its holdout, but its edge over "price drop alone" survived the survivorship-free study. Let the ledger decide.</td></tr>
+<tr><td><strong>P21 momentum</strong></td><td><span class="tag warn">Baseline</span></td><td>About 0 excess return once survivorship bias is removed. Useful as a control, not as alpha.</td></tr>
+<tr><td><strong>P22 biotech M&amp;A</strong></td><td><span class="tag cut">Cut to minimum</span></td><td>Model is parked (predicts deals, no return signal), yet 21 jobs and a weekly email still run — pure maintenance and API cost.</td></tr>
+<tr><td><strong>P15 GDELT, P20 Kestrel, P18 13F</strong></td><td><span class="tag cut">Inputs only, if anything</span></td><td>Caused OOM kills, rate-limit fights and constant fixes; no standalone edge. 13F data is also 45+ days late.</td></tr>
+<tr><td><strong>P17 / P19 penny stocks</strong></td><td><span class="tag warn">Leave paused</span></td><td>The 100 bp round-trip cost is optimistic for sub-$5 stocks on a delayed feed. Add a liquidity (ADV) cap before re-enabling.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>Ways the ledger can mislead (refinements to a well-built tool)</h3>
+<ol>
+<li><strong>Too many comparisons.</strong> About 10 streams × 7 horizons × 7 exit policies is hundreds of tests, so <code>t &gt; 2</code> will produce false "edge" verdicts by chance. Fix one primary horizon and exit policy per stream in advance, or apply Holm / deflated-Sharpe corrections.</li>
+<li><strong>The 5× jump filter cuts the tails.</strong> It discards real buyout jumps (what P22 looks for) and real −80% crashes after failed trials (the main risk in P24/P17). Check jumps against a split / corporate-action calendar instead of a fixed ratio.</li>
+<li><strong>Delisted tickers (corrected 2026-11-29).</strong> The ledger's price cache keeps a ticker's last download when Yahoo stops returning it, and the evaluator carries the last close forward, so delisted names stay in the stats. The only gap is a ticker that delists before its first nightly download. Yahoo is fine for the ledger; the EODHD store is for research.</li>
+<li><strong>Benchmarks.</strong> Compare penny and biotech streams with a size-matched benchmark (IWM, microcap or XBI), not VT.</li>
+<li><strong>Random baseline.</strong> Already on the roadmap — build it before any promote/kill decision.</li>
+</ol>
+
+<h2>Engineering view</h2>
+<h3>Bugs in live trading code <span class="note">(fixed 2026-11-29 — see <code>src/trading/docs/configuration.md</code>, "Live trading settings")</span></h3>
+<ul>
+<li><strong>Selling winners is blocked.</strong> <code>src/trading/risk/controller.py:78</code> rejects any exit worth more than 1.01× entry value, so a position more than +1% in profit can't be closed. <code>src/trading/tests/test_trade_execution_integration.py:105</code> disables the risk controller to get around it. Risk checks should never block an exit.</li>
+<li><strong>Live orders can't be placed.</strong> <code>src/trading/base_trading_bot.py:545</code> calls <code>broker.place_order(pair, side, size, price=...)</code> synchronously; every broker defines <code>async def place_order(self, order: Order)</code>, so the live call raises <code>TypeError</code>.</li>
+<li><strong>Missing for live use:</strong> no IBKR contract qualification (<code>qualifyContracts</code>), no duplicate-order protection, no order reconciliation after restart, no broker-level kill switch or daily notional limit.</li>
+<li><strong>Decision:</strong> keep the bot and fix it (done: exit check, async order path with fill tracking, broker connect + position reconciliation, IBKR qualification and duplicate protection, kill switch and notional caps). Still recommended: run it against IBKR paper before any real money.</li>
+</ul>
+
+<h3>How the repo is run</h3>
+<ol>
+<li><strong>No alert when a pipeline goes quiet.</strong> P05 was silent for months, notification delivery was dead from September 5, P15 died from OOM — each found by hand. Add an "expected output by time T" check per pipeline that alerts via Telegram.</li>
+<li><strong>Errors get swallowed.</strong> 1,677 <code>except Exception</code> blocks in <code>src</code>. Batch jobs should exit non-zero instead of logging and carrying on.</li>
+<li><strong>CI only type-checks.</strong> 427 test files, no pytest job. A pytest job for DB-free tests is the cheapest high-value fix available.</li>
+<li><strong>Duplicated code.</strong> Five backtest engines (backtrader, vectorbt, <code>strategy_pack</code>, <code>event_bench</code>, P17's own) — standardise on one vectorised engine using the EODHD store. The 33 downloaders stay as they are (owner decision).</li>
+<li><strong>Packaging and dependencies.</strong> Every module edits <code>sys.path</code> by hand — the real cause of the <code>config.py</code> shadowing problem; make the repo installable with <code>pip install -e .</code>. Dependencies are <code>&gt;=</code> floors with no lock file (how the numba / Python 3.14 crash-loop happened); deploy from a lock file (uv or pip-tools). <code>torch</code> is in the base requirements on a Pi.</li>
+<li><strong>Notification claim SQL is duplicated</strong> in <code>repo_notification.py:379</code> and <code>notification/service/database_optimization.py:166</code> — the same drift class that broke delivery in September. Keep one.</li>
+<li><strong>Logging convention.</strong> 1,247 <code>print()</code> calls in <code>src</code>, mostly in <code>docs/</code>, <code>examples/</code> and <code>utils/</code> scripts. Move them out of <code>src</code> or use the logger.</li>
+</ol>
+
+<h3>Performance on the Pi</h3>
+<ul>
+<li>Each process opens a DB pool of 10 + 20 overflow connections while many job processes run at once — risk of exhausting Postgres connections. Use <code>NullPool</code> for batch jobs, or pgbouncer.</li>
+<li>Caches are CSV (22 call sites, no Parquet). Parquet would cut I/O and memory considerably; process large inputs like GKG in chunks or with DuckDB.</li>
+</ul>
+
+<h3>Security</h3>
+<ul>
+<li>Leaked credentials were rotated but remain in the public git history — confirm every one is rotated, or scrub the history.</li>
+<li><code>config/donotshare/.env.test</code> is tracked in git (not inspected) — check it holds no real values.</li>
+<li><code>docker-compose.yml</code> exposes Postgres (5432) and Redis (6379) on all interfaces — bind to <code>127.0.0.1</code>.</li>
+<li><code>src/api/auth.py:241</code>: if a token's user ID doesn't exist, it falls back to a lookup by synthetic email, so a deleted user's token could resolve to another user. Remove the fallback.</li>
+<li><code>src/api/main.py:742</code>: static-file guard uses <code>str.startswith</code>; use <code>Path.is_relative_to</code>.</li>
+<li>Rate limiter is keyed on client IP; behind a reverse proxy every request shares one IP, so login limits stop working or lock everyone out together.</li>
+<li><code>verify=False</code> in <code>src/util/tickers_list.py:88</code>; 24 <code>requests</code> calls have no timeout.</li>
+<li>API binds to <code>0.0.0.0</code> — keep it behind a VPN / Tailscale only.</li>
+</ul>
+
+<h2>Priority order</h2>
+<ol class="priority">
+<li>Freshness alerts, plus making jobs fail loudly.</li>
+<li>Fix the jump filter, add a multiple-testing correction and the random baseline.</li>
+<li>Cut parked jobs (P22's 21 jobs, P15) and merge the backtest engines.</li>
+<li>Add pytest to CI and a dependency lock file.</li>
+<li>The remaining security items (done 2026-11-29: auth fallback, static path check, compose ports, <code>verify=False</code>, request timeouts).</li>
+<li>Test the fixed live-trading bot on IBKR paper.</li>
+</ol>
+</main>
+</body>
+</html>

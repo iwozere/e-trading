@@ -344,6 +344,71 @@ class MessageRepository:
             "stuck_messages": stuck_messages,
         }
 
+    def _claim_pending_messages(self, limit: int, lock_instance_id: str, channels: List[str] | None) -> List[Message]:
+        """
+        Atomically lock up to ``limit`` due PENDING messages for ``lock_instance_id``.
+
+        The single copy of the claim SQL, shared by ``OptimizedMessageRepository`` (a second copy
+        drifted once and silently stopped delivery). Locks older than 5 minutes count as stale.
+        Errors propagate; callers decide whether to re-raise or roll back.
+
+        Args:
+            limit: Maximum number of messages to claim.
+            lock_instance_id: Identifier of the claiming instance.
+            channels: Only claim messages addressed to at least one of these channels.
+
+        Returns:
+            Claimed messages, priority first then oldest ``scheduled_for``.
+        """
+        current_time = datetime.now(UTC)
+        # Constant SQL fragment (no user input); the channel list itself is a bound parameter.
+        channel_condition = "AND channels && CAST(:channels AS TEXT[])" if channels else ""
+        query = text(f"""
+            UPDATE msg_messages
+            SET locked_by = :lock_instance_id,
+                locked_at = :current_time
+            WHERE id IN (
+                SELECT id FROM msg_messages
+                WHERE status = 'PENDING'
+                AND scheduled_for <= :current_time
+                {channel_condition}
+                AND (
+                    locked_by IS NULL
+                    OR locked_at < :stale_threshold
+                )
+                ORDER BY
+                    CASE priority
+                        WHEN 'CRITICAL' THEN 1
+                        WHEN 'HIGH' THEN 2
+                        WHEN 'NORMAL' THEN 3
+                        WHEN 'LOW' THEN 4
+                    END,
+                    scheduled_for ASC
+                LIMIT :limit
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING *
+        """)
+        params: Dict[str, Any] = {
+            "lock_instance_id": lock_instance_id,
+            "current_time": current_time,
+            "stale_threshold": current_time - timedelta(minutes=5),
+            "limit": limit,
+        }
+        if channels:
+            params["channels"] = channels
+
+        messages = []
+        for row in self.session.execute(query, params):
+            message = Message()
+            for column in row._mapping.keys():
+                setattr(message, column, row._mapping[column])
+            messages.append(message)
+
+        if messages:
+            _logger.info("Claimed %s messages for processing by instance %s", len(messages), lock_instance_id)
+        return messages
+
     def get_pending_messages_with_lock(
         self, limit: int = 10, lock_instance_id: str | None = None, channels: List[str] | None = None
     ) -> List[Message]:
@@ -364,69 +429,8 @@ class MessageRepository:
         if not lock_instance_id:
             raise ValueError("lock_instance_id is required for distributed processing")
 
-        current_time = datetime.now(UTC)
-        stale_lock_threshold = current_time - timedelta(minutes=5)  # Locks older than 5 minutes are stale
-
-        # Build dynamic channel condition for raw SQL
-        channel_condition = ""
-        if channels:
-            # PostgreSQL array overlap operator && or contains @>
-            # SQL: AND channels && CAST(:channels AS TEXT[])
-            channel_condition = "AND channels && CAST(:channels AS TEXT[])"
-
         try:
-            # Use raw SQL for atomic message claiming with PostgreSQL-specific features
-            query = text(f"""
-                UPDATE msg_messages
-                SET locked_by = :lock_instance_id,
-                    locked_at = :current_time
-                WHERE id IN (
-                    SELECT id FROM msg_messages
-                    WHERE status = 'PENDING'
-                    AND scheduled_for <= :current_time
-                    {channel_condition}
-                    AND (
-                        locked_by IS NULL
-                        OR locked_at < :stale_threshold
-                    )
-                    ORDER BY
-                        CASE priority
-                            WHEN 'CRITICAL' THEN 1
-                            WHEN 'HIGH' THEN 2
-                            WHEN 'NORMAL' THEN 3
-                            WHEN 'LOW' THEN 4
-                        END,
-                        scheduled_for ASC
-                    LIMIT :limit
-                    FOR UPDATE SKIP LOCKED
-                )
-                RETURNING *
-            """)
-
-            params = {
-                "lock_instance_id": lock_instance_id,
-                "current_time": current_time,
-                "stale_threshold": stale_lock_threshold,
-                "limit": limit,
-            }
-            if channels:
-                params["channels"] = channels  # type: ignore
-
-            result = self.session.execute(query, params)
-
-            # Convert result rows to Message objects
-            messages = []
-            for row in result:
-                message = Message()
-                for column in row._mapping.keys():
-                    setattr(message, column, row._mapping[column])
-                messages.append(message)
-
-            if messages:
-                _logger.info("Claimed %s messages for processing by instance %s", len(messages), lock_instance_id)
-
-            return messages
-
+            return self._claim_pending_messages(limit, lock_instance_id, channels)
         except Exception:
             _logger.exception("Error claiming messages with lock:")
             # Re-raise so the enclosing UoW can roll back the session.

@@ -6,6 +6,9 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+# Seconds before a ticker-list download gives up (requests has no default timeout).
+_HTTP_TIMEOUT_S = 30
+
 
 def get_circulating_supply(ticker):
     """
@@ -38,7 +41,7 @@ def get_circulating_supply(ticker):
 
     url = f"https://api.coingecko.com/api/v3/coins/{coin_id}"
     try:
-        response = requests.get(url)
+        response = requests.get(url, timeout=_HTTP_TIMEOUT_S)
         if response.status_code == 200:
             data = response.json()
             return data["market_data"]["circulating_supply"]
@@ -85,7 +88,8 @@ def _load_tickers_from_csv(filename: str) -> List[str]:
 # Download SIX ticker list
 def get_six_tickers():
     url = "https://www.six-group.com/sheldon/equity_issuers/v1/equity_issuers.csv"
-    response = requests.get(url, verify=False)
+    response = requests.get(url, timeout=_HTTP_TIMEOUT_S)  # TLS verified (verify=False allowed MITM)
+    response.raise_for_status()
     df = pd.read_csv(io.StringIO(response.text), on_bad_lines="skip", header=0, sep=";")
     tickers = df["Symbol"].tolist()
     tickers = [t.replace(".", "-") for t in tickers]  # Convert for yfinance
@@ -99,7 +103,7 @@ _WIKIPEDIA_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; e-trading-bot/1.0)
 
 def get_sp500_tickers_wikipedia():
     url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
-    response = requests.get(url, headers=_WIKIPEDIA_HEADERS)
+    response = requests.get(url, headers=_WIKIPEDIA_HEADERS, timeout=_HTTP_TIMEOUT_S)
     response.raise_for_status()
     tables = pd.read_html(io.StringIO(response.text))
     tickers = tables[0]["Symbol"].tolist()
@@ -124,7 +128,7 @@ def get_sp500_constituents_with_sector() -> pd.DataFrame:
         e.g. "BRK.B" -> "BRK-B"), matching get_sp500_tickers_wikipedia().
     """
     url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
-    response = requests.get(url, headers=_WIKIPEDIA_HEADERS)
+    response = requests.get(url, headers=_WIKIPEDIA_HEADERS, timeout=_HTTP_TIMEOUT_S)
     response.raise_for_status()
     tables = pd.read_html(io.StringIO(response.text))
     table = tables[0][["Symbol", "GICS Sector"]].copy()
@@ -140,7 +144,7 @@ def get_sp_midcap_wikipedia():
     """
     url = "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies"
 
-    response = requests.get(url, headers=_WIKIPEDIA_HEADERS)
+    response = requests.get(url, headers=_WIKIPEDIA_HEADERS, timeout=_HTTP_TIMEOUT_S)
     response.raise_for_status()
     tables = pd.read_html(io.StringIO(response.text))
     tickers = tables[0]["Symbol"].tolist()

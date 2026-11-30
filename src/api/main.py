@@ -739,7 +739,8 @@ async def catch_all(full_path: str):
     # Check if a static file exists (e.g. for assets/...)
     dist_path = (PROJECT_ROOT / "src/web_ui/frontend/dist").resolve()
     local_path = (dist_path / full_path).resolve()
-    if not str(local_path).startswith(str(dist_path)):
+    # Path-aware containment: a string prefix check would accept a sibling such as "dist-old/...".
+    if not local_path.is_relative_to(dist_path):
         return JSONResponse(status_code=404, content={"detail": "Not found"})
     if local_path.is_file() and local_path.name != "index.html":
         # Vite emits content-hashed asset filenames, so they are immutable and

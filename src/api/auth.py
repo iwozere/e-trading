@@ -226,7 +226,6 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 
         # Get user information from token
         user_id = payload.get("sub")
-        username = payload.get("username")
         if user_id is None:
             raise AuthenticationError("Invalid token payload")
 
@@ -234,16 +233,11 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         db_service = get_database_service()
 
         with db_service.uow() as r:
+            # The token's subject is the only identity: no fallback by username/email, which
+            # would let a token of a deleted user resolve to whoever now holds that email.
             user = r.s.query(User).filter(User.id == int(user_id)).first()
-
             if not user:
-                # If user doesn't exist by ID, try to find by email/username
-                email = f"{username}@trading-system.local" if username else None
-                if email:
-                    user = r.s.query(User).filter(User.email == email).first()
-
-                if not user:
-                    raise AuthenticationError("User not found in database")
+                raise AuthenticationError("User not found in database")
 
             if not user.is_active:
                 raise AuthenticationError("User account is inactive")

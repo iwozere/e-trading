@@ -13,7 +13,9 @@ _logger = setup_logger(__name__)
 """
 Data downloader implementation for Twelve Data, fetching historical market data for analysis and backtesting.
 
-This module provides the TwelveDataDataDownloader class for downloading historical OHLCV (Open, High, Low, Close, Volume) data from Twelve Data. It supports fetching, saving, loading, and updating data for single or multiple symbols, and is suitable for both research and production trading workflows.
+This module provides the TwelveDataDataDownloader class for downloading historical OHLCV (Open, High, Low, Close,
+Volume) data from Twelve Data. It supports fetching, saving, loading, and updating data for single or multiple symbols,
+and is suitable for both research and production trading workflows.
 
 Main Features:
 - Download historical data for any stock or ticker from Twelve Data (free tier)
@@ -121,7 +123,7 @@ class TwelveDataDataDownloader(BaseDataDownloader):
                 "format": "JSON",
                 "outputsize": 5000,  # max per request
             }
-            response = requests.get(self.base_url, params=params)
+            response = requests.get(self.base_url, params=params, timeout=30)
             if response.status_code == 429:
                 raise RuntimeError("Twelve Data API rate limit exceeded (free tier: 8 requests/minute, 800/day)")
             if response.status_code != 200:
@@ -192,7 +194,7 @@ class TwelveDataDataDownloader(BaseDataDownloader):
             profile_url = "https://api.twelvedata.com/profile"
             profile_params = {"symbol": symbol, "apikey": self.api_key}
 
-            profile_response = requests.get(profile_url, params=profile_params)
+            profile_response = requests.get(profile_url, params=profile_params, timeout=30)
             if profile_response.status_code == 429:
                 raise RuntimeError("Twelve Data API rate limit exceeded")
             if profile_response.status_code != 200:
@@ -219,7 +221,7 @@ class TwelveDataDataDownloader(BaseDataDownloader):
             quote_url = "https://api.twelvedata.com/quote"
             quote_params = {"symbol": symbol, "apikey": self.api_key}
 
-            quote_response = requests.get(quote_url, params=quote_params)
+            quote_response = requests.get(quote_url, params=quote_params, timeout=30)
             quote_data = quote_response.json() if quote_response.status_code == 200 else {}
             current_price = float(quote_data.get("close", 0)) if quote_data and "close" in quote_data else 0.0
 
@@ -227,7 +229,7 @@ class TwelveDataDataDownloader(BaseDataDownloader):
             earnings_url = "https://api.twelvedata.com/earnings"
             earnings_params = {"symbol": symbol, "apikey": self.api_key}
 
-            earnings_response = requests.get(earnings_url, params=earnings_params)
+            earnings_response = requests.get(earnings_url, params=earnings_params, timeout=30)
             earnings_data = earnings_response.json() if earnings_response.status_code == 200 else {}
             latest_earnings = (
                 earnings_data.get("earnings", [{}])[0] if earnings_data and "earnings" in earnings_data else {}

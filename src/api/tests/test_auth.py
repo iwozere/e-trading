@@ -309,6 +309,8 @@ class TestGetCurrentUser:
 
         assert exc_info.value.status_code == status.HTTP_401_UNAUTHORIZED
         assert "User not found" in str(exc_info.value.detail)
+        # No second lookup by "<username>@trading-system.local": the token id is the only identity.
+        assert mock_session.query.call_count == 1
 
     @patch("src.api.auth.get_database_service")
     def test_get_current_user_inactive_user(self, mock_get_db_service):
