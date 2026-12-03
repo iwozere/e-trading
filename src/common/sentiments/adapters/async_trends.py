@@ -44,6 +44,13 @@ class AsyncTrendsAdapter(BaseSentimentAdapter):
     and should be used carefully to respect rate limits.
     """
 
+    # Explore-widget tokens stay valid for a while; reuse them per ticker for this long.
+    TOKEN_TTL_SECONDS = 1800.0
+    # After a 429, skip every Trends request for this long. Google's rate limit lasts minutes
+    # to hours, so retrying inside a batch only burns the caller's per-provider timeout
+    # (180 s per ticker in collect_sentiment_async) and returns nothing anyway.
+    RATE_LIMIT_COOLDOWN_SECONDS = 900.0
+
     def __init__(
         self,
         name: str = "trends",
@@ -55,8 +62,10 @@ class AsyncTrendsAdapter(BaseSentimentAdapter):
         super().__init__(name, concurrency, rate_limit_delay)
         self._session = session
         self.max_retries = max_retries
-        self._tokens: dict[Any, Any] = {}
-        self._token_expiry: float = 0.0
+        # ticker -> (widget id -> {"token", "request"}, expiry epoch seconds). The tokens are
+        # issued for one keyword, so they must never be shared between tickers.
+        self._tokens: dict[str, tuple[dict[str, Any], float]] = {}
+        self._rate_limited_until: float = 0.0
         self._cookies_fetched = False
         self._cookie_lock = asyncio.Lock()
         self.user_agents = [
@@ -81,11 +90,17 @@ class AsyncTrendsAdapter(BaseSentimentAdapter):
                     if r.status == 200:
                         self._cookies_fetched = True
                         return True
-            except:
-                pass
+            except (aiohttp.ClientError, TimeoutError) as e:
+                _logger.debug("Trends cookie warm-up failed: %s", e)
             return False
 
+    def is_rate_limited(self) -> bool:
+        """True while the post-429 cooldown is running (all requests are skipped)."""
+        return time.time() < self._rate_limited_until
+
     async def _get_data(self, url: str, params: dict, referer: str) -> dict | None:
+        if self.is_rate_limited():
+            return None
         session = await self._get_session()
         if not self._cookies_fetched:
             await self._ensure_cookies()
@@ -110,8 +125,12 @@ class AsyncTrendsAdapter(BaseSentimentAdapter):
                             text = text[5:].strip()
                         return json.loads(text)
                     if resp.status == 429:
-                        await asyncio.sleep(30 * (attempt + 1))
-                        continue
+                        self._rate_limited_until = time.time() + self.RATE_LIMIT_COOLDOWN_SECONDS
+                        _logger.warning(
+                            "Google Trends rate limit (429); skipping Trends for %.0f minutes",
+                            self.RATE_LIMIT_COOLDOWN_SECONDS / 60,
+                        )
+                        return None
                     if resp.status == 400:
                         _logger.warning("Trends 400 at %s", url)
                         return None
@@ -120,9 +139,11 @@ class AsyncTrendsAdapter(BaseSentimentAdapter):
                 await asyncio.sleep(5)
         return None
 
-    async def _fetch_tokens(self, ticker: str):
-        if self._tokens and time.time() < self._token_expiry:
-            return True
+    async def _fetch_tokens(self, ticker: str) -> dict[str, Any] | None:
+        """Return the explore-widget tokens for ``ticker`` (cached per ticker), or None."""
+        cached = self._tokens.get(ticker.upper())
+        if cached and time.time() < cached[1]:
+            return cached[0]
 
         data = await self._get_data(
             "https://trends.google.com/trends/api/explore",
@@ -141,18 +162,19 @@ class AsyncTrendsAdapter(BaseSentimentAdapter):
             f"https://trends.google.com/trends/explore?geo=US&q={ticker.upper()}",
         )
         if data and "widgets" in data:
-            self._tokens = {
+            tokens = {
                 w["id"]: {"token": w["token"], "request": w.get("request")} for w in data["widgets"] if "token" in w
             }
-            self._token_expiry = time.time() + 1800
-            return True
-        return False
+            self._tokens[ticker.upper()] = (tokens, time.time() + self.TOKEN_TTL_SECONDS)
+            return tokens
+        return None
 
     async def fetch_messages(self, ticker: str, since_ts: int | None = None, limit: int = 100) -> List[Dict]:
-        if not await self._fetch_tokens(ticker):
+        tokens = await self._fetch_tokens(ticker)
+        if not tokens:
             return []
 
-        widget = self._tokens.get("TIMESERIES")
+        widget = tokens.get("TIMESERIES")
         if not widget or "token" not in widget:
             return []
 
@@ -191,6 +213,10 @@ class AsyncTrendsAdapter(BaseSentimentAdapter):
             self._analyzer = HeuristicSentimentAnalyzer(signal_class=self.signal_class)
 
         msgs = await self.fetch_messages(ticker, limit=50)
+        if not msgs and self.is_rate_limited():
+            # Report it as an error so the aggregator treats Trends as unavailable for this
+            # ticker rather than as a real "zero search interest" reading.
+            return {"error": "rate_limited", "mentions": 0, "sentiment_score": 0.0, "provider": "trends"}
         volume = sum(m.get("search_volume", 0) for m in msgs)
 
         # Simple trend direction

@@ -261,6 +261,11 @@ class P19Config:
     shadow_mode: bool = True  # Phase 1: log only, no alerts
     user_id: str | None = None  # scheduler-injected (alert recipient)
 
+    # Wall-clock budget for the batch sentiment fetch inside one shadow poll. Sentiment is
+    # context only, so when providers stall the poll falls back to the cached data instead
+    # of running into the scheduler's 300 s kill and losing the price rows (2026-12-03).
+    sentiment_fetch_budget_seconds: float = 60.0
+
     @classmethod
     def create_default(cls) -> "P19Config":
         """Production defaults: shadow-mode on, alerting gated until calibrated."""

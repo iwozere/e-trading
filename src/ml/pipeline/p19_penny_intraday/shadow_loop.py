@@ -11,6 +11,7 @@ without a live Gateway.
 """
 
 import os
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Optional, Any, Callable, Dict, List
 
@@ -43,6 +44,35 @@ def _default_sentiment_fetch(tickers: List[str]) -> Dict[str, Any]:
 
     result = collect_sentiment_batch_sync(tickers, output_format="dict")
     return result if isinstance(result, dict) else {}
+
+
+def _call_with_budget(fetcher: SentimentFetcher, tickers: List[str], budget_seconds: float) -> Dict[str, Any]:
+    """
+    Run ``fetcher(tickers)`` and wait at most ``budget_seconds`` for it.
+
+    The fetch runs in a daemon thread, so a provider that hangs past the budget is simply
+    abandoned: the poll goes on, and the thread dies with this short-lived process.
+
+    Raises:
+        TimeoutError: The fetch did not finish within the budget.
+        Exception: Whatever the fetcher itself raised.
+    """
+    outcome: Dict[str, Any] = {}
+
+    def _target() -> None:
+        try:
+            outcome["value"] = fetcher(tickers)
+        except Exception as e:  # noqa: BLE001 - re-raised in the caller's thread below
+            outcome["error"] = e
+
+    worker = threading.Thread(target=_target, name="p19-sentiment-fetch", daemon=True)
+    worker.start()
+    worker.join(budget_seconds)
+    if worker.is_alive():
+        raise TimeoutError(f"sentiment fetch exceeded {budget_seconds}s")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
 
 
 class ShadowLoop:
@@ -140,8 +170,14 @@ class ShadowLoop:
             return {}
         if self._sentiment_cache.is_fresh():
             return self._sentiment_cache.data()
+        budget = self.cfg.sentiment_fetch_budget_seconds
         try:
-            data = self._sentiment_fetcher(tickers)
+            data = _call_with_budget(self._sentiment_fetcher, tickers, budget)
+        except TimeoutError:
+            _logger.warning(
+                "Sentiment batch fetch for %d tickers exceeded %.0fs; using cached sentiment", len(tickers), budget
+            )
+            return self._sentiment_cache.data()
         except Exception:
             _logger.warning("Sentiment batch fetch failed for %d tickers", len(tickers))
             return self._sentiment_cache.data()  # serve stale-but-something over nothing

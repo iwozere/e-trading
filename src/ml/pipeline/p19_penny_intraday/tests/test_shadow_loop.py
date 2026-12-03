@@ -2,6 +2,8 @@
 
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
@@ -167,6 +169,34 @@ def test_sentiment_fetch_is_throttled_by_the_cache_ttl(tmp_path):
     loop.run_once()
     loop.run_once()
     assert len(calls) == 1
+
+
+def test_slow_sentiment_fetch_falls_back_to_cached_data_within_the_budget(tmp_path):
+    """A stalled sentiment fetch must not hold the poll past its budget (2026-12-03 timeouts)."""
+    date = "2026-06-24"
+    _watchlist(tmp_path, date, [_entry("AAA")])
+    feed = FakeFeed({"AAA": {"last": 3.0, "open": 2.5, "high": 3.2, "low": 2.4, "prev_close": 2.0, "volume": 3000}})
+    release = threading.Event()
+
+    def _hangs(tickers):
+        release.wait(10)
+        return {"AAA": {"mentions_24h": 99}}
+
+    loop, store = _loop(tmp_path, date, feed, sentiment_fetcher=_hangs)
+    loop.cfg.sentiment_fetch_budget_seconds = 0.2
+    # Stale cache from an earlier poll: served when the fresh fetch runs out of time.
+    loop._sentiment_cache.save({"AAA": {"mentions_24h": 7}})
+    loop._sentiment_cache.ttl_minutes = -1
+
+    started = time.monotonic()
+    try:
+        summary = loop.run_once()
+    finally:
+        release.set()
+    assert time.monotonic() - started < 5
+    assert summary["logged"] == 1
+    row = store._conn.execute("SELECT sentiment FROM shadow_log WHERE ticker='AAA'").fetchone()
+    assert row[0] == "mentions_24h=7.0"
 
 
 def test_eod_backfill_updates_rows(tmp_path):
