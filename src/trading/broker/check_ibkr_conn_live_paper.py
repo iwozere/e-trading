@@ -1,7 +1,23 @@
-import logging
+"""
+Connect to the live and paper IB Gateways and show account, positions and a delayed quote.
+
+Read-only API session: places no orders.
+
+Usage (on the Pi):
+    cd /opt/apps/e-trading && .venv/bin/python src/trading/broker/check_ibkr_conn_live_paper.py
+    .venv/bin/python src/trading/broker/check_ibkr_conn_live_paper.py --host 10.0.0.4
+"""
+
+import argparse
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(PROJECT_ROOT))
+
 from src.common.asyncio_compat import ensure_event_loop
+from src.notification.logger import setup_logger
 
 if TYPE_CHECKING:
     # Type-check against ib_insync's types -- see ibkr_utils.py for why.
@@ -13,51 +29,56 @@ else:
     except ImportError:
         from ib_insync import IB, Stock
 
-# Setup basic logging to see connection details
-logging.basicConfig(level=logging.INFO)
+_logger = setup_logger(__name__)
+
+# Dedicated clientId so the check never collides with a running bot or pipeline.
+CLIENT_ID = 902
+QUOTE_SYMBOL = "MSFT"
 
 
-def test_connection(name, port):
+def check_instance(name: str, host: str, port: int) -> bool:
+    """
+    Connect to one Gateway, log its account, positions and a delayed quote.
+
+    Returns:
+        True when the connection and account lookup worked.
+    """
+    _logger.info("--- %s (%s:%s) ---", name, host, port)
     ib = IB()
-    print(f"\n--- Testing {name} Instance (Port {port}) ---")
-
     try:
-        # Connect to the Pi's localhost (or use the Pi's IP if running remotely)
-        ib.connect("raspberrypi", port, clientId=1, timeout=15)
-        ib.reqMarketDataType(3)  # delayed 15-20 minutes
+        ib.connect(host, port, clientId=CLIENT_ID, timeout=15, readonly=True)
+        ib.reqMarketDataType(3)  # delayed, free
+        _logger.info("Connected, accounts %s", ib.managedAccounts())
 
-        # Check Account & Trading Mode
-        account = ib.managedAccounts()[0]
-        print(f"✅ Connected to Account: {account}")
-
-        # Verify Read-Only status (Checking API Settings)
-        # Note: ib_insync doesn't have a direct 'is_read_only' property,
-        # but we can check if it's Live or Paper mode.
-        print(f"📊 Market Data Type: {'Live' if port == 4001 else 'Paper'}")
-
-        # Fetch Positions
         positions = ib.positions()
-        print(f"📦 Positions found: {len(positions)}")
+        _logger.info("Positions: %d", len(positions))
         for pos in positions:
-            print(f"   - {pos.contract.symbol}: {pos.position} shares @ {pos.avgCost}")
+            _logger.info("  %s: %s @ %s", pos.contract.symbol, pos.position, pos.avgCost)
 
-        # Basic Market Data Test (Apple Inc.)
-        contract = Stock("MSFT", "SMART", "USD")
+        contract = Stock(QUOTE_SYMBOL, "SMART", "USD")
         ib.qualifyContracts(contract)
         ticker = ib.reqMktData(contract)
-        ib.sleep(2)  # Give it a moment to fetch
-        print(f"🍏 AAPL Last Price: {ticker.last}")
-
+        ib.sleep(3)
+        _logger.info("%s delayed last: %s (close %s)", QUOTE_SYMBOL, ticker.last, ticker.close)
+        return True
     except Exception as e:
-        print(f"❌ Failed to connect to {name}: {e}")
+        _logger.error("%s check failed: %s: %s", name, type(e).__name__, e)
+        return False
     finally:
         ib.disconnect()
-        print(f"--- {name} Test Complete ---")
+
+
+def main() -> int:
+    """CLI entry point; exit code 0 only when both Gateways answered."""
+    parser = argparse.ArgumentParser(description="Check the live and paper IB Gateways")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--live-port", type=int, default=4001)
+    parser.add_argument("--paper-port", type=int, default=4002)
+    args = parser.parse_args()
+    live_ok = check_instance("LIVE (read-only)", args.host, args.live_port)
+    paper_ok = check_instance("PAPER", args.host, args.paper_port)
+    return 0 if live_ok and paper_ok else 1
 
 
 if __name__ == "__main__":
-    # Test Live Instance
-    test_connection("LIVE (Read-Only)", 4001)
-
-    # Test Paper Instance
-    test_connection("PAPER (Trading)", 4002)
+    sys.exit(main())
