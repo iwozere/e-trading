@@ -1,33 +1,38 @@
 # 📑 IBKR Gateway on Raspberry Pi – Cheat Sheet
 
-*Checked against the compose files on the Pi on 2026-12-04.*
+*Checked against the running containers on the Pi (`docker ps`, `ss -tlnp`) on 2026-12-04.*
 
 ## 🖥 System Overview
 
 * **Software:** **Interactive Brokers Gateway** (not TWS), in the [gnzsnz/ib-gateway](https://github.com/gnzsnz/ib-gateway-docker) image (IBC handles the login).
-* **Host:** Raspberry Pi (`raspberrypi`, LAN `10.0.0.4`). The Pi's SSD is also mapped on Windows as `R:\`, so the compose files are visible at `R:\ibkr\...`.
+* **Host:** Raspberry Pi (`raspberrypi`, LAN `10.0.0.4`).
+* **The real compose files are in `~/ibkr/` on the Pi.** `R:\ibkr\` on Windows is an **old copy from February 2026** (it still shows paper with port mapping) — don't use it as a reference.
 
 | | Paper | Live |
 | --- | --- | --- |
 | Container | `ib-gateway-paper` | `ib-gateway-live` |
 | Compose file | `~/ibkr/ibgateway-paper/docker-compose.yml` | `~/ibkr/ibgateway-live/docker-compose.yml` |
 | Image | `ghcr.io/gnzsnz/ib-gateway:stable` | `gnzsnz/ib-gateway:stable` (Docker Hub) |
-| Networking | bridge, explicit port mapping | bridge, explicit port mapping |
-| API port (host) | **4002** → container 4002 | **4001** → container 4001 |
-| VNC port (host) | 5902 → container 5900 | 5901 → container 5900 |
+| Networking | **host** (`network_mode: host`; `docker ps` shows no PORTS) | bridge, explicit port mapping |
+| API port (host) | **4002** — the Gateway's own Java process listens on all interfaces | **4001** → container 4001 (via `dockerd`) |
+| Bridge port | **4004** — the image's `socat`, forwarding to 4002 | — |
+| VNC port (host) | container's own listener directly on the host, if enabled | 5901 → container 5900 |
 | `READ_ONLY_API` | `no` (paper bots may trade) | **`yes`** (orders are rejected) |
 | Restart policy | `restart: always` | `restart: always` |
-
-* Both containers set `TWS_ACCEPT_INCOMING_CONNECTION_FROM_ANYWHERE=yes`, so the API ports accept connections from the LAN as well as from the Pi itself.
 * **No systemd unit runs the Gateways.** They start on boot because of `restart: always` plus the Docker daemon. Use `docker` / `docker compose`, not `systemctl`.
 * **Both Gateways run all the time.** On live, `READ_ONLY_API=yes` is the safety net against order placement. Check it after every upgrade (see below).
 
-> [!WARNING]
-> **Port 4004 / old `ibgw-paper` container.** An earlier setup ran a container named `ibgw-paper` with `network_mode: host` and a socat bridge on **4004**. Neither current compose file publishes 4004, but the port was still open on the Pi on 2026-12-04, so something else is listening on it. Most likely the old container is still running. It would compete with `ib-gateway-paper` for the same paper login and ports. Check and remove it:
+> [!NOTE]
+> An earlier setup ran a container named `ibgw-paper`, also host-networked. Because it shared the host's ports with `ib-gateway-paper`, it caused the "Address already in use" incidents. It was confirmed **gone** on 2026-12-04. If those incidents come back, check that it hasn't reappeared:
 > ```bash
 > docker ps -a --filter name=ibgw-paper
-> sudo ss -tlnp | grep -E ':(4001|4002|4004)\b'
-> docker stop ibgw-paper && docker rm ibgw-paper
+> ```
+>
+> Expected listeners (`sudo ss -tlnp | grep -E ':(4001|4002|4004)\b'`):
+> ```
+> 0.0.0.0:4004  socat     (paper bridge)
+> 0.0.0.0:4001  dockerd   (live, published port)
+> *:4002        java      (paper Gateway itself)
 > ```
 
 ---
@@ -36,9 +41,9 @@
 
 | Use | Port | From where |
 | --- | --- | --- |
-| Paper API | **4002** | the Pi itself (`127.0.0.1`) or the LAN (`10.0.0.4`) |
+| Paper API | **4002** | the Pi itself (`127.0.0.1`); bots and pipelines on the Pi use this |
+| Paper API via bridge | **4004** | the LAN (`10.0.0.4`); both 4002 and 4004 answered a handshake on 2026-12-04 |
 | Live API (read-only) | **4001** | the Pi itself or the LAN |
-| Paper VNC | 5902 | LAN |
 | Live VNC | 5901 | LAN |
 
 Use a **unique `clientId` per process**. Ids in use: P19 = 19, `check_ibkr_conn.py` = 10, `check_ibkr_live_readonly.py` = 901, `check_ibkr_conn_live_paper.py` = 902.
@@ -113,12 +118,12 @@ docker image prune -f
 
 ## 🔎 Diagnostics
 
-All scripts run on the Pi from the project root and default to `127.0.0.1`.
+All scripts run on the Pi from the project root. The last two default to `127.0.0.1`.
 
 ```bash
 cd /opt/apps/e-trading
 
-# Port + API handshake check on 4002, 4001, 4004 and 4000 (host from IBKR_HOST in donotshare)
+# Port + API handshake check on 4002, 4001, 4004 and 4000 (host from IBKR_HOST in donotshare; not 127.0.0.1)
 .venv/bin/python src/trading/broker/check_ibkr_conn.py
 
 # Live + paper: account, positions, delayed MSFT quote (read-only session, no orders)
@@ -134,7 +139,7 @@ From another machine, add `--host 10.0.0.4`. In Python:
 ```python
 from ib_async import IB   # or ib_insync
 
-IB().connect("10.0.0.4", 4002, clientId=101)  # paper
+IB().connect("10.0.0.4", 4004, clientId=101)  # paper (via the socat bridge)
 IB().connect("10.0.0.4", 4001, clientId=201)  # live (read-only)
 ```
 
@@ -142,9 +147,7 @@ IB().connect("10.0.0.4", 4001, clientId=201)  # live (read-only)
 
 ## 🩹 Watchdog (auto-restart on stuck bind loop) — PAPER only
 
-This was written for the old host-networked setup. In that setup, a second process squatting on the same host port could make the Gateway's `socat` loop forever on `Address already in use`, which blocked the paper API until a restart. `ibgw_paper_watchdog.sh` looks for that signature in the `ib-gateway-paper` logs and runs `docker restart ib-gateway-paper` if it repeats. It runs every 5 minutes from `ibgw-paper-watchdog.timer` and never touches the live Gateway.
-
-Paper now uses bridge networking, so the trigger should no longer occur. It is harmless to keep the watchdog as a safety net.
+Paper is host-networked, so its `socat` bridge competes for real host ports. When IBC restarts the Gateway in place (e.g. nightly), and something still holds port 4004 (or `socat` doesn't release it in time), the new `socat` loops forever on `Address already in use`. Sometimes an Xvfb `Fatal server error:` comes first. This blocks the paper API until the container restarts. `ibgw_paper_watchdog.sh` looks for that signature in the `ib-gateway-paper` logs and runs `docker restart ib-gateway-paper` if it repeats. It runs every 5 minutes from `ibgw-paper-watchdog.timer`, so an outage lasts about 5–10 minutes instead of hours. It never touches the live Gateway, which uses bridge networking and isn't exposed to this.
 
 ```bash
 # Deploy
@@ -182,9 +185,9 @@ To run live only on demand instead of all the time, change `restart: always` to 
 * **Firewall (UFW):** allow the API ports from the LAN only.
   ```bash
   sudo ufw allow from 10.0.0.0/24 to any port 4001 proto tcp
-  sudo ufw allow from 10.0.0.0/24 to any port 4002 proto tcp
+  sudo ufw allow from 10.0.0.0/24 to any port 4004 proto tcp
   ```
-  Docker-published ports bypass UFW's normal INPUT rules, so also keep the router from forwarding these ports.
+  Live's port is published by Docker, which bypasses UFW's normal INPUT rules, so also make sure the router doesn't forward these ports.
 * **Live is read-only** (`READ_ONLY_API=yes`). Run `check_ibkr_live_readonly.py` after every upgrade or compose change.
 
 ---
