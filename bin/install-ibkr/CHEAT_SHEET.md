@@ -14,13 +14,16 @@
 | Compose file | `~/ibkr/ibgateway-paper/docker-compose.yml` | `~/ibkr/ibgateway-live/docker-compose.yml` |
 | Image | `ghcr.io/gnzsnz/ib-gateway:stable` | `gnzsnz/ib-gateway:stable` (Docker Hub) |
 | Networking | **host** (`network_mode: host`; `docker ps` shows no PORTS) | bridge, explicit port mapping |
-| API port (host) | **4002** — the Gateway's own Java process listens on all interfaces | **4001** → container 4001 (via `dockerd`) |
-| Bridge port | **4004** — the image's `socat`, forwarding to 4002 | — |
+| API port (host) | **4002** — the Gateway's own Java process listens on all interfaces | **4001** → container **4003** (via `dockerd`) |
+| Bridge port | **4004** — the image's `socat`, forwarding to 4002 | container 4003 — the image's `socat`, forwarding to 127.0.0.1:4001 |
 | VNC port (host) | container's own listener directly on the host, if enabled | 5901 → container 5900 |
 | `READ_ONLY_API` | `no` (paper bots may trade) | **`yes`** (orders are rejected) |
 | Restart policy | `restart: always` | `restart: always` |
 * **No systemd unit runs the Gateways.** They start on boot because of `restart: always` plus the Docker daemon. Use `docker` / `docker compose`, not `systemctl`.
 * **Both Gateways run all the time.** On live, `READ_ONLY_API=yes` is the safety net against order placement. Check it after every upgrade (see below).
+
+> [!IMPORTANT]
+> **Live must map host 4001 to container 4003, not 4001** (`- "4001:4003"` in `~/ibkr/ibgateway-live/docker-compose.yml`, fixed 2026-12-04). With bridge networking, connections reach the Gateway from Docker's network address (e.g. 172.17.0.1), which isn't trusted. The Gateway accepts the TCP connection and drops it immediately, and the client fails with `API connection failed: TimeoutError()` right after "Connected". The image's `socat` on 4003 forwards from 127.0.0.1, which is trusted. Paper doesn't need this, because it is host-networked and local clients reach 4002 from 127.0.0.1.
 
 > [!NOTE]
 > An earlier setup ran a container named `ibgw-paper`, also host-networked. Because it shared the host's ports with `ib-gateway-paper`, it caused the "Address already in use" incidents. It was confirmed **gone** on 2026-12-04. If those incidents come back, check that it hasn't reappeared:
@@ -112,6 +115,7 @@ docker image prune -f
 
 * **Confirm it worked:** after the next P19 poll, `grep 2172 /opt/apps/e-trading/logs/log/app.log | tail -1` should only show lines from before the upgrade.
 * **Rollback:** pin a specific release tag from the [releases page](https://github.com/gnzsnz/ib-gateway-docker/releases) in `image:` (e.g. the previous stable), then run `docker compose up -d`. You can't go back to a version IBKR has stopped supporting.
+* **Live logged in but clients time out right after "Connected":** check that the port mapping is `"4001:4003"` (see the note at the top).
 * **Live stuck before "Login has completed":** it is usually waiting for 2FA. Approve the push, or run `docker restart ib-gateway-live` and try again. `docker logs --tail 50 ib-gateway-live` shows where it stopped.
 
 ---
