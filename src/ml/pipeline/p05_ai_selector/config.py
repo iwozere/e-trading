@@ -31,6 +31,8 @@ LLM_MODEL = "claude-sonnet-4-6"
 # truncates the forced tool_use call mid-JSON and yields an empty tool_input. Give the
 # model enough headroom to emit the complete structured response.
 LLM_MAX_TOKENS = 16384
+# Subscription CLI timeout for the one Stage 3 call (~16k output tokens can take several minutes).
+LLM_CLI_TIMEOUT_S = 900.0
 
 # ---------------------------------------------------------------------------
 # Universe

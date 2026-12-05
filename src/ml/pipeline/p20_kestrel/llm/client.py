@@ -1,9 +1,9 @@
 """
 P20 Kestrel — LLM client.
 
-Wraps the Anthropic SDK with:
-- Monthly budget check (hard stop at 120%)
-- Cache lookup before calling API
+Wraps `ClaudeClient` (Claude subscription CLI first, Anthropic API as fallback) with:
+- Monthly budget check (hard stop at 120%); only API calls cost money, CLI calls are recorded at $0
+- Cache lookup before calling Claude
 - Structured JSON output with one retry on parse failure
 - Cost tracking in k20_llm_runs
 """
@@ -13,13 +13,13 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-import anthropic
-
+from src.common.llm.claude_client import ClaudeClient
+from src.common.llm.claude_cli_runner import LLMError
 from src.data.db.services.kestrel_service import KestrelService as _KestrelService
 from src.ml.pipeline.p20_kestrel.config import (
     HAIKU_MODEL,
@@ -54,8 +54,8 @@ def _compute_cost(model: str, tokens_in: int, tokens_out: int) -> float:
 class KestrelLLMClient:
     """Budget-aware LLM client for the P20 pipeline."""
 
-    def __init__(self) -> None:
-        self._client = anthropic.Anthropic()
+    def __init__(self, client: Optional[ClaudeClient] = None) -> None:
+        self._client = client or ClaudeClient()
 
     def _check_budget(self, task_type: str) -> None:
         """
@@ -114,22 +114,21 @@ class KestrelLLMClient:
 
         self._check_budget(task_type)
 
-        raw_output = self._call_api(system_prompt, user_prompt, model, max_tokens)
+        raw_output = self._call_llm(system_prompt, user_prompt, model, max_tokens)
         if raw_output is None:
             return None
 
-        # Parse JSON
-        output_json, tokens_in, tokens_out, raw_text = raw_output
+        output_json, tokens_in, tokens_out, cost = raw_output
         if output_json is None:
             # Retry once
             _logger.warning("JSON parse failed; retrying %s/%s", task_type, input_ref)
-            raw_output2 = self._call_api(system_prompt, user_prompt, model, max_tokens)
+            raw_output2 = self._call_llm(system_prompt, user_prompt, model, max_tokens)
             if raw_output2:
-                output_json, tokens_in2, tokens_out2, raw_text = raw_output2
+                output_json, tokens_in2, tokens_out2, cost2 = raw_output2
                 tokens_in += tokens_in2
                 tokens_out += tokens_out2
+                cost += cost2
 
-        cost = _compute_cost(model, tokens_in, tokens_out)
         verdict = output_json.get("verdict") if output_json else None
 
         insert_llm_run(
@@ -148,45 +147,48 @@ class KestrelLLMClient:
 
         return output_json
 
-    def _call_api(
+    def _call_llm(
         self,
         system_prompt: str,
         user_prompt: str,
         model: str,
         max_tokens: int,
-    ) -> tuple | None:
+    ) -> Optional[Tuple[Optional[Dict[str, Any]], int, int, float]]:
         """
-        Make one raw Anthropic API call.
+        Make one Claude call (CLI first, API fallback).
 
         Returns:
-            Tuple of (output_json_or_None, tokens_in, tokens_out, raw_text) or None on error.
+            Tuple of (output_json_or_None, tokens_in, tokens_out, cost_usd) or None on error.
+            cost_usd is 0 for subscription CLI calls.
         """
         try:
-            response = self._client.messages.create(
-                model=model,
-                max_tokens=max_tokens,
-                system=system_prompt,
-                messages=[{"role": "user", "content": user_prompt}],
-            )
-            raw_text = getattr(response.content[0], "text", "") if response.content else ""
-            tokens_in = response.usage.input_tokens
-            tokens_out = response.usage.output_tokens
-
-            output_json: Dict[str, Any] | None = None
-            try:
-                # Strip markdown code fences if present
-                text = raw_text.strip()
-                if text.startswith("```"):
-                    text = text.split("```", 2)[1]
-                    if text.startswith("json"):
-                        text = text[4:]
-                    text = text.rsplit("```", 1)[0]
-                output_json = json.loads(text)
-            except json.JSONDecodeError:
-                _logger.debug("JSON decode failed on raw output: %.200s", raw_text)
-
-            return output_json, tokens_in, tokens_out, raw_text
-
-        except anthropic.APIError:
-            _logger.exception("Anthropic API error")
+            result = self._client.complete(model=model, system_prompt=system_prompt, user_prompt=user_prompt, max_tokens=max_tokens)
+        except LLMError:
+            _logger.exception("Claude call failed")
             return None
+        cost = _compute_cost(model, result.tokens_in, result.tokens_out) if result.backend == "api" else 0.0
+        return parse_json_text(result.text), result.tokens_in, result.tokens_out, cost
+
+
+def parse_json_text(raw_text: str) -> Optional[Dict[str, Any]]:
+    """
+    Parse a JSON object from model text, stripping markdown code fences.
+
+    Args:
+        raw_text: The model's answer.
+
+    Returns:
+        The parsed object, or None when the text is not a JSON object.
+    """
+    text = raw_text.strip()
+    if text.startswith("```"):
+        text = text.split("```", 2)[1]
+        if text.startswith("json"):
+            text = text[4:]
+        text = text.rsplit("```", 1)[0]
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        _logger.debug("JSON decode failed on raw output: %.200s", raw_text)
+        return None
+    return value if isinstance(value, dict) else None

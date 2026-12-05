@@ -68,7 +68,7 @@ Idempotent (caches daily output). DataManager handles OHLCV caching and provider
 Fetches fundamentals via DataManager (multi-provider, cached). Computes sector medians across the candidate pool for relative PE comparison. Missing fundamentals → 0 pts, ticker stays in funnel.
 
 ### `Stage3LLMSynthesizer` (`stages/stage3_llm_synthesizer.py`)
-Single Anthropic API call with forced tool_use. Validates response structure; raises on malformed output (caller handles). Detects `confidence >= 9` to override notification logic.
+Single Claude call with a JSON schema (subscription CLI `--json-schema`, or forced tool_use on the API fallback; see `src.common.llm`). Validates response structure; raises on malformed output (caller handles). Detects `confidence >= 9` to override notification logic.
 
 ### `Stage4Output` (`stages/stage4_output.py`)
 Pure output writer + formatter. `should_notify()` implements the dual OR-trigger. Telegram messages are hard-capped at 3800 chars. No side effects on construction.
@@ -83,7 +83,7 @@ DataManager → Stage1Prefilter ↗
                               ↓
                        Stage2Scorer
                               ↓
-                  Stage3LLMSynthesizer (Anthropic API)
+                  Stage3LLMSynthesizer (Claude CLI → API)
                               ↓
                        Stage4Output → results/ dir
                               ↓

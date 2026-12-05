@@ -17,13 +17,14 @@
 
 ## External Services
 
-- **Anthropic API** — Claude `claude-sonnet-4-6` for Stage 3 LLM synthesis (~$0.05/run)
+- **Claude** `claude-sonnet-4-6` for Stage 3 LLM synthesis, via `src.common.llm.claude_client`: the subscription CLI (`claude -p`, logged in on the Pi) first, the Anthropic API (~$0.05/run) as fallback
 - **Financial Modeling Prep (FMP)** — earnings calendar (`/stable/earning-calendar`), Russell 3000 constituents (`/stable/russell-index-constituents`), fundamentals
 - **P18 output CSVs** — `results/p18_institutional_flow/{date}/signals.csv`, `consensus.csv`, `form4_sells.csv`
 
 ## Environment Variables / Config Keys
 
-- `ANTHROPIC_API_KEY` — required for Stage 3; now in `src/config/provider_config._KNOWN_KEYS`
+- `ANTHROPIC_API_KEY` — needed only for the API fallback; in `src/config/provider_config._KNOWN_KEYS`
+- `CLAUDE_BACKEND` — `auto` (default), `cli` or `api`; see `src/common/llm/README.md`
 - `FMP_API_KEY` — optional (falls back to static CSV for Russell 3000; skips earnings on missing)
 - `DATA_CACHE_DIR` — from `config/donotshare/donotshare.py`
 
@@ -31,4 +32,4 @@
 
 - Python 3.10+
 - Cold-start disk: ~500 MB for Russell 3000 OHLCV cache (60-day × ~3,000 tickers)
-- Network: requires internet access to Anthropic API and FMP (Stage 3 and optional stage 1/2 gap fills)
+- Network: requires internet access to Claude (CLI or API) and FMP (Stage 3 and optional stage 1/2 gap fills)

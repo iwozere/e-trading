@@ -1,17 +1,17 @@
 """Stage 3 — LLM Synthesis: top-25 → top-5 picks with full exit strategies."""
 
 import json
-import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, cast
+from typing import Any, Dict, List, Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import pandas as pd
 
-from src.ml.pipeline.p05_ai_selector.config import LLM_MAX_TOKENS, LLM_MODEL
+from src.common.llm.claude_client import ClaudeClient
+from src.ml.pipeline.p05_ai_selector.config import LLM_CLI_TIMEOUT_S, LLM_MAX_TOKENS, LLM_MODEL
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
@@ -40,93 +40,85 @@ Guidelines:
 - Profit-taking levels should reflect realistic upside from the current price.
 - thesis_breakers must be concrete falsifiable events, not market platitudes.
 
-Return ONLY the structured JSON defined in the tool schema."""
+Return ONLY the structured JSON defined in the schema."""
 
-_TOOL_SCHEMA = {
-    "name": "submit_picks",
-    "description": "Submit the top-5 AI-selected picks with full exit strategies.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "picks": {
-                "type": "array",
-                "description": "Exactly 5 ranked picks.",
-                "items": {
-                    "type": "object",
-                    "required": [
-                        "rank",
-                        "ticker",
-                        "confidence",
-                        "bias",
-                        "thesis",
-                        "risk_factors",
-                        "time_horizon",
-                        "exit_strategy",
-                    ],
-                    "properties": {
-                        "rank": {"type": "integer"},
-                        "ticker": {"type": "string"},
-                        "confidence": {"type": "integer", "minimum": 1, "maximum": 10},
-                        "bias": {"type": "string", "enum": ["long", "short", "neutral"]},
-                        "thesis": {"type": "string"},
-                        "risk_factors": {"type": "array", "items": {"type": "string"}},
-                        "time_horizon": {"type": "string"},
-                        "exit_strategy": {
-                            "type": "object",
-                            "required": [
-                                "add_conditions",
-                                "hold_conditions",
-                                "thesis_breakers",
-                                "profit_targets",
-                                "time_horizon_note",
-                            ],
-                            "properties": {
-                                "add_conditions": {"type": "array", "items": {"type": "string"}},
-                                "hold_conditions": {"type": "array", "items": {"type": "string"}},
-                                "thesis_breakers": {"type": "array", "items": {"type": "string"}},
-                                "profit_targets": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": {
-                                            "price_level": {"type": "number"},
-                                            "action": {"type": "string"},
-                                            "note": {"type": "string"},
-                                        },
+_PICKS_SCHEMA: Dict[str, Any] = {
+"type": "object",
+    "properties": {
+        "picks": {
+            "type": "array",
+            "description": "Exactly 5 ranked picks.",
+            "items": {
+                "type": "object",
+                "required": [
+                    "rank",
+                    "ticker",
+                    "confidence",
+                    "bias",
+                    "thesis",
+                    "risk_factors",
+                    "time_horizon",
+                    "exit_strategy",
+                ],
+                "properties": {
+                    "rank": {"type": "integer"},
+                    "ticker": {"type": "string"},
+                    "confidence": {"type": "integer", "minimum": 1, "maximum": 10},
+                    "bias": {"type": "string", "enum": ["long", "short", "neutral"]},
+                    "thesis": {"type": "string"},
+                    "risk_factors": {"type": "array", "items": {"type": "string"}},
+                    "time_horizon": {"type": "string"},
+                    "exit_strategy": {
+                        "type": "object",
+                        "required": [
+                            "add_conditions",
+                            "hold_conditions",
+                            "thesis_breakers",
+                            "profit_targets",
+                            "time_horizon_note",
+                        ],
+                        "properties": {
+                            "add_conditions": {"type": "array", "items": {"type": "string"}},
+                            "hold_conditions": {"type": "array", "items": {"type": "string"}},
+                            "thesis_breakers": {"type": "array", "items": {"type": "string"}},
+                            "profit_targets": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "price_level": {"type": "number"},
+                                        "action": {"type": "string"},
+                                        "note": {"type": "string"},
                                     },
                                 },
-                                "time_horizon_note": {"type": "string"},
                             },
+                            "time_horizon_note": {"type": "string"},
                         },
                     },
                 },
             },
-            "market_context": {"type": "string"},
-            "notification_override": {
-                "type": "boolean",
-                "description": "Set true if any pick has confidence >= 9.",
-            },
         },
-        "required": ["picks", "market_context", "notification_override"],
+        "market_context": {"type": "string"},
+        "notification_override": {
+            "type": "boolean",
+            "description": "Set true if any pick has confidence >= 9.",
+        },
     },
+    "required": ["picks", "market_context", "notification_override"],
 }
 
 
 class Stage3LLMSynthesizer:
     """
-    Calls Claude via Anthropic SDK to synthesise the top-5 picks and exit strategies.
+    Calls Claude to synthesise the top-5 picks and exit strategies.
 
-    Single API call: all 25 data packets in one prompt.
-    Uses tool_use (forced) so the response is always structured JSON.
+    Single call: all 25 data packets in one prompt, with a JSON schema so the answer is always structured.
+    Uses the Claude subscription CLI first and the Anthropic API as fallback (see `src.common.llm.claude_client`).
     """
 
-    def __init__(self, api_key: str = "", model: str = LLM_MODEL):
-        from src.config.provider_config import get_api_key
-
-        self._api_key = api_key or get_api_key("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")
-        if not self._api_key:
-            raise ValueError("ANTHROPIC_API_KEY is required. Set it in the environment or config.")
+    def __init__(self, api_key: str = "", model: str = LLM_MODEL, client: Optional[ClaudeClient] = None):
         self._model = model
+        self._client = client or ClaudeClient(cli_timeout_s=LLM_CLI_TIMEOUT_S, api_key=api_key or None)
 
     def run(self, stage2_df: pd.DataFrame) -> Dict[str, Any]:
         """
@@ -140,7 +132,7 @@ class Stage3LLMSynthesizer:
 
         Raises:
             ValueError: If the response is malformed.
-            Exception: On Anthropic API errors (caller should handle).
+            LLMError: When both the CLI and the API fail (caller should handle).
         """
         packets = self._build_data_packets(stage2_df)
         raw = self._call_claude(packets)
@@ -213,43 +205,18 @@ class Stage3LLMSynthesizer:
         return packets
 
     def _call_claude(self, packets: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Send all 25 packets to Claude in a single API call using tool_use."""
-        import anthropic
-
-        client = anthropic.Anthropic(api_key=self._api_key)
+        """Send all 25 packets to Claude in a single call with structured output."""
         _logger.info("Stage3: calling Claude %s with %d candidates", self._model, len(packets))
-
-        response = client.messages.create(
+        result = self._client.complete(
             model=self._model,
+            system_prompt=_SYSTEM_PROMPT,
+            user_prompt=json.dumps(packets, indent=2),
+            schema=_PICKS_SCHEMA,
             max_tokens=LLM_MAX_TOKENS,
-            tools=cast(Any, [_TOOL_SCHEMA]),
-            tool_choice={"type": "tool", "name": "submit_picks"},
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": json.dumps(packets, indent=2)}],
         )
-
-        tokens_used = response.usage.input_tokens + response.usage.output_tokens
-        _logger.info("Stage3: Claude response received — %d tokens used", tokens_used)
-
-        # A truncated response (hit max_tokens) leaves the forced tool_use block with an
-        # incomplete/empty input. Surface this explicitly rather than failing later with a
-        # confusing "picks is empty" error.
-        stop_reason = getattr(response, "stop_reason", None)
-        if stop_reason == "max_tokens":
-            raise ValueError(
-                f"Claude response truncated at max_tokens ({LLM_MAX_TOKENS}); "
-                f"tool_use input is incomplete. Increase LLM_MAX_TOKENS."
-            )
-
-        # The tool_use block is not guaranteed to be content[0] (the model may emit a
-        # leading text block); select it by type.
-        tool_block = next(
-            (block for block in response.content if getattr(block, "type", None) == "tool_use"),
-            None,
-        )
-        if tool_block is None:
-            raise ValueError(f"No tool_use block in Claude response (stop_reason={stop_reason}).")
-        return {"tool_input": tool_block.input, "tokens_used": tokens_used}  # type: ignore[attr-defined]
+        tokens_used = result.tokens_in + result.tokens_out
+        _logger.info("Stage3: Claude response received via %s — %d tokens used", result.backend, tokens_used)
+        return {"tool_input": result.output, "tokens_used": tokens_used, "backend": result.backend}
 
     def _parse_response(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         """

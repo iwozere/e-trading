@@ -1,8 +1,8 @@
-"""Tests for Stage3LLMSynthesizer — mocks the Anthropic client."""
+"""Tests for Stage3LLMSynthesizer — fakes the Claude backends."""
 
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -10,7 +10,9 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import pytest
 
-from src.ml.pipeline.p05_ai_selector.stages.stage3_llm_synthesizer import Stage3LLMSynthesizer
+from src.common.llm.claude_cli_runner import LLMError
+from src.common.llm.claude_client import ClaudeClient, ClaudeResult
+from src.ml.pipeline.p05_ai_selector.stages.stage3_llm_synthesizer import _PICKS_SCHEMA, Stage3LLMSynthesizer
 
 
 def _make_stage2_df(n: int = 5) -> pd.DataFrame:
@@ -77,16 +79,7 @@ def _make_mock_claude_response(
 
 @pytest.fixture()
 def synthesizer():
-    with patch(
-        "src.ml.pipeline.p05_ai_selector.stages.stage3_llm_synthesizer.Stage3LLMSynthesizer.__init__",
-        lambda self, api_key="", model="claude-sonnet-4-6": (
-            setattr(self, "_api_key", "fake") or setattr(self, "_model", "claude-sonnet-4-6")
-        ),
-    ):
-        s = Stage3LLMSynthesizer.__new__(Stage3LLMSynthesizer)
-        s._api_key = "fake-key"
-        s._model = "claude-sonnet-4-6"
-        return s
+    return Stage3LLMSynthesizer(model="claude-sonnet-4-6", client=MagicMock(spec=ClaudeClient))
 
 
 class TestBuildDataPackets:
@@ -163,39 +156,53 @@ class TestParseResponse:
         assert result["notification_override"] is True
 
 
-def _patch_anthropic(response: MagicMock):
-    """Inject a fake `anthropic` module returning `response` from messages.create."""
-    fake_anthropic = MagicMock()
-    fake_anthropic.Anthropic.return_value.messages.create.return_value = response
-    return patch.dict(sys.modules, {"anthropic": fake_anthropic})
+def _api_synthesizer(response: MagicMock) -> Stage3LLMSynthesizer:
+    """A synthesizer whose client goes straight to a fake Anthropic API returning `response`."""
+    api = MagicMock()
+    api.messages.create.return_value = response
+    client = ClaudeClient("api", api_key="fake-key", api_client_factory=lambda key: api)
+    return Stage3LLMSynthesizer(model="claude-sonnet-4-6", client=client)
 
 
 class TestCallClaude:
-    def test_max_tokens_truncation_raises(self, synthesizer):
-        """A response truncated at max_tokens raises a clear ValueError, not empty picks."""
+    def test_call_passes_schema_and_returns_output(self, synthesizer):
+        """The schema goes to the client and its output comes back as tool_input."""
         picks = [_make_mock_pick(i + 1) for i in range(5)]
-        response = _make_mock_claude_response(picks, stop_reason="max_tokens")
-        with _patch_anthropic(response):
-            with pytest.raises(ValueError, match="truncated at max_tokens"):
-                synthesizer._call_claude([{"ticker": "X"}])
+        output = {"picks": picks, "market_context": "ok", "notification_override": False}
+        synthesizer._client.complete.return_value = ClaudeResult(output=output, text="", model="claude-sonnet-4-6", backend="cli", tokens_in=900, tokens_out=100)
+        raw = synthesizer._call_claude([{"ticker": "X"}])
+        assert raw["tool_input"] == output
+        assert raw["tokens_used"] == 1000
+        assert raw["backend"] == "cli"
+        kwargs = synthesizer._client.complete.call_args.kwargs
+        assert kwargs["schema"] is _PICKS_SCHEMA
+        assert kwargs["model"] == "claude-sonnet-4-6"
 
-    def test_tool_use_block_not_first(self, synthesizer):
+    def test_max_tokens_truncation_raises(self):
+        """An API response truncated at max_tokens raises a clear error, not empty picks."""
+        picks = [_make_mock_pick(i + 1) for i in range(5)]
+        synthesizer = _api_synthesizer(_make_mock_claude_response(picks, stop_reason="max_tokens"))
+        with pytest.raises(LLMError, match="truncated at max_tokens"):
+            synthesizer._call_claude([{"ticker": "X"}])
+
+    def test_tool_use_block_not_first(self):
         """The tool_use block is selected by type even when a text block comes first."""
         picks = [_make_mock_pick(i + 1) for i in range(5)]
         response = _make_mock_claude_response(picks)
         text_block = MagicMock()
         text_block.type = "text"
+        text_block.text = "preamble"
         response.content = [text_block, response.content[0]]
-        with _patch_anthropic(response):
-            raw = synthesizer._call_claude([{"ticker": "X"}])
+        raw = _api_synthesizer(response)._call_claude([{"ticker": "X"}])
         assert raw["tool_input"]["picks"] == picks
+        assert raw["tokens_used"] == 11000
 
-    def test_no_tool_use_block_raises(self, synthesizer):
-        """A response with no tool_use block raises a clear ValueError."""
+    def test_no_tool_use_block_raises(self):
+        """An API response with no tool_use block raises a clear error."""
         response = _make_mock_claude_response([])
         text_block = MagicMock()
         text_block.type = "text"
+        text_block.text = "no tool"
         response.content = [text_block]
-        with _patch_anthropic(response):
-            with pytest.raises(ValueError, match="No tool_use block"):
-                synthesizer._call_claude([{"ticker": "X"}])
+        with pytest.raises(LLMError, match="no tool_use block"):
+            _api_synthesizer(response)._call_claude([{"ticker": "X"}])
