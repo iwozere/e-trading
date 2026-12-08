@@ -38,7 +38,7 @@ from src.ml.pipeline.p24_falling_knife.config import (  # noqa: E402
     UniverseParams,
     live_params,
 )
-from src.ml.pipeline.p24_falling_knife.data import to_weekly  # noqa: E402
+from src.ml.pipeline.p24_falling_knife.data import market_sessions, to_weekly  # noqa: E402
 from src.ml.pipeline.p24_falling_knife.exits import simulate_trade  # noqa: E402
 from src.ml.pipeline.p24_falling_knife.live import fetch_daily, load_universe  # noqa: E402
 from src.ml.pipeline.p24_falling_knife.notify import compose, send  # noqa: E402
@@ -57,13 +57,17 @@ from src.notification.logger import setup_logger  # noqa: E402
 
 _logger = setup_logger(__name__)
 
-CALENDAR_SYMBOL = "SPY"
 # Before this UTC time today's US session may still be trading (close 20:00 UTC in EDT, 21:00 UTC in EST).
 SESSION_FINAL_UTC = time(21, 15)
 RESULT_PREFIX = "__SCHEDULER_RESULT__:"
-# A run date can be at most 4 calendar days after the last session: Monday after a Friday holiday (weekly runs on
-# Saturday: 1–2 days). More means the bars did not update.
-MAX_SESSION_LAG_DAYS = 4
+# The session comes from the NYSE calendar, not from one symbol's bars: Yahoo rate-limits part of every ~5,000-symbol
+# run, and on 2026-11-25/26 SPY was among the failures, so the old "SPY's last bar" rule rescanned 2026-11-23 twice.
+# Symbols whose bars stop before the session are fetched once more after a pause (the limit is short-lived); the run
+# fails when fewer than MIN_SESSION_COVERAGE of the symbols with data reach the session.
+MIN_SESSION_COVERAGE = 0.5
+RETRY_MIN_SHARE = 0.02
+RETRY_PAUSE_S = 120.0
+CALENDAR_LOOKBACK_DAYS = 21
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
@@ -93,35 +97,79 @@ def default_as_of(now: datetime) -> date:
     return utc.date() if utc.time() >= SESSION_FINAL_UTC else utc.date() - timedelta(days=1)
 
 
-def is_stale(last_bar: date, as_of: date) -> bool:
+def session_of(sessions: pd.DatetimeIndex, timeframe: str, as_of: date) -> date:
     """
-    True when the calendar symbol's last bar is older than any market closure explains.
+    The session a run scans: the last NYSE session on or before ``as_of`` (daily) or the last session of the last
+    complete week (weekly).
 
     Args:
-        last_bar: Date of the calendar symbol's last daily bar.
-        as_of: Run date.
-
-    Returns:
-        True if more than ``MAX_SESSION_LAG_DAYS`` calendar days lie between them.
-    """
-    return (as_of - last_bar).days > MAX_SESSION_LAG_DAYS
-
-
-def session_of(calendar_daily: pd.DataFrame, timeframe: str, as_of: date) -> date:
-    """
-    The session a run scans: the last calendar-symbol bar (daily) or the last bar of the last complete week (weekly).
-
-    Args:
-        calendar_daily: Daily bars of the calendar symbol.
+        sessions: NYSE sessions up to ``as_of`` (at least the last two weeks).
         timeframe: ``"daily"`` or ``"weekly"``.
         as_of: Run date.
 
     Returns:
         Session date.
+
+    Raises:
+        ValueError: If ``sessions`` holds no session on or before ``as_of``.
     """
+    days = sessions[sessions <= pd.Timestamp(as_of)]
+    if days.empty:
+        raise ValueError(f"no NYSE session on or before {as_of}")
     if timeframe == WEEKLY:
-        return to_weekly(calendar_daily, as_of).index[-1].date()
-    return calendar_daily.index[-1].date()
+        frame = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0}, index=days)
+        return to_weekly(frame, as_of).index[-1].date()
+    return days[-1].date()
+
+
+def lagging_symbols(data: Dict[str, pd.DataFrame], symbols: Sequence[str], session: date) -> List[str]:
+    """
+    Symbols with data whose last bar is before ``session``.
+
+    Args:
+        data: ``symbol -> daily bars``.
+        symbols: Symbols to check (symbols without data are left out: delisted or unknown to the provider).
+        session: Session being scanned.
+
+    Returns:
+        Lagging symbols, in input order.
+    """
+    stamp = pd.Timestamp(session)
+    return [s for s in symbols if s in data and data[s].index[-1] < stamp]
+
+
+def refetch_lagging(data: Dict[str, pd.DataFrame], symbols: Sequence[str], session: date, as_of: date,
+                    lookback_days: int, pause_s: float = RETRY_PAUSE_S) -> int:
+    """
+    Fetch the lagging symbols once more after a pause and keep the newer bars (in place).
+
+    Args:
+        data: ``symbol -> daily bars``; updated where the second fetch reaches further.
+        symbols: Symbols to check.
+        session: Session being scanned.
+        as_of: Run date.
+        lookback_days: Calendar days of history.
+        pause_s: Seconds to wait before the second fetch.
+
+    Returns:
+        Number of symbols the second fetch brought up to the session.
+    """
+    lagging = lagging_symbols(data, symbols, session)
+    with_data = sum(1 for s in symbols if s in data)
+    if not lagging or len(lagging) < RETRY_MIN_SHARE * with_data:
+        return 0
+    _logger.warning("P24 scan: %d of %d symbols end before %s (provider rate limit?) — fetching them again in %.0f s",
+                    len(lagging), with_data, session, pause_s)
+    time_mod.sleep(pause_s)
+    again = fetch_daily(lagging, as_of, lookback_days)
+    stamp = pd.Timestamp(session)
+    healed = 0
+    for symbol, bars in again.items():
+        if bars.index[-1] > data[symbol].index[-1]:
+            data[symbol] = bars
+            healed += int(bars.index[-1] >= stamp)
+    _logger.info("P24 scan: second fetch brought %d of %d lagging symbols up to %s", healed, len(lagging), session)
+    return healed
 
 
 def attach_file_log(run_dir: Path, timeframe: str) -> None:
@@ -183,21 +231,25 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         universe = universe[: args.limit] if args.limit else universe
     if not universe:
         return {"ok": False, "error": "empty universe", "timeframe": timeframe}
-    wanted = sorted(set(universe) | {p.ticker for p in active} | {CALENDAR_SYMBOL})
+    wanted = sorted(set(universe) | {p.ticker for p in active})
+    session = session_of(market_sessions(as_of - timedelta(days=CALENDAR_LOOKBACK_DAYS), as_of), timeframe, as_of)
     data = fetch_daily(wanted, as_of, live.lookback_days)
-    if CALENDAR_SYMBOL not in data:
-        return {"ok": False, "error": f"no {CALENDAR_SYMBOL} bars", "timeframe": timeframe}
-    calendar_last = data[CALENDAR_SYMBOL].index[-1].date()
-    if is_stale(calendar_last, as_of):
-        _logger.error("P24 scan: %s bars end %s, run date %s — data is stale, nothing scanned", CALENDAR_SYMBOL,
-                      calendar_last, as_of)
-        return {"ok": False, "error": f"stale data: {CALENDAR_SYMBOL} ends {calendar_last}, run date {as_of}",
-                "timeframe": timeframe}
-    session = session_of(data[CALENDAR_SYMBOL], timeframe, as_of)
+    if not data:
+        return {"ok": False, "error": "no bars for any symbol", "timeframe": timeframe}
+    healed = refetch_lagging(data, wanted, session, as_of, live.lookback_days)
+    lagging = lagging_symbols(data, wanted, session)
+    with_data = sum(1 for s in wanted if s in data)
+    coverage = 1.0 - len(lagging) / with_data
+    if coverage < MIN_SESSION_COVERAGE:
+        _logger.error("P24 scan: only %.0f%% of %d symbols reach session %s — data is stale, nothing scanned",
+                      100 * coverage, with_data, session)
+        return {"ok": False, "error": f"stale data: {len(lagging)} of {with_data} symbols end before {session}",
+                "timeframe": timeframe, "session": session.isoformat()}
     run_dir = LIVE_DIR / session.isoformat()
     attach_file_log(run_dir, timeframe)
-    _logger.info("P24 scan %s: session %s, %d universe symbols, %d with data, %d active paper positions", timeframe,
-                 session, len(universe), len(data), len(active))
+    _logger.info("P24 scan %s: session %s, %d universe symbols, %d with data (%d short of the session, %d healed by the "
+                 "second fetch), %d active paper positions", timeframe, session, len(universe), len(data), len(lagging),
+                 healed, len(active))
 
     scans: Dict[str, SymbolScan] = {}
     signal_rows: List[Dict[str, Any]] = []
@@ -260,6 +312,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "session": session.isoformat(),
         "universe": len(universe),
         "with_data": len(data),
+        "short_of_session": len(lagging),
+        "healed_by_refetch": healed,
         "scanned": len(scans),
         "scan_failures": failures,
         "signals_count": len(signal_rows),

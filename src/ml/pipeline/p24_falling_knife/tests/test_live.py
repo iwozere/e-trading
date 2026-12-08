@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 import pandas as pd
+import pytest
 
 from src.ml.pipeline.p24_falling_knife.config import DAILY, DAILY_PARAMS, WEEKLY, CostModel, UniverseParams, live_params
-from src.ml.pipeline.p24_falling_knife.jobs.run_p24_scan import default_as_of, is_stale, session_of
+from src.ml.pipeline.p24_falling_knife.data import market_sessions
+from src.ml.pipeline.p24_falling_knife.jobs import run_p24_scan
+from src.ml.pipeline.p24_falling_knife.jobs.run_p24_scan import default_as_of, lagging_symbols, refetch_lagging, session_of
 from src.ml.pipeline.p24_falling_knife.live import filter_universe, is_live_common_stock, merge_fresh, prepare_live_daily
 from src.ml.pipeline.p24_falling_knife.notify import compose
 from src.ml.pipeline.p24_falling_knife.paper import (
@@ -115,10 +118,43 @@ def test_compose_only_when_something_happened() -> None:
 
 
 def test_session_of_weekly_uses_last_complete_week() -> None:
-    idx = pd.bdate_range("2026-10-26", "2026-11-04")  # Mon 10-26 .. Wed 11-04
-    spy = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0}, index=idx)
-    assert session_of(spy, DAILY, date(2026, 11, 4)) == date(2026, 11, 4)
-    assert session_of(spy, WEEKLY, date(2026, 11, 4)) == date(2026, 10, 30)
+    sessions = market_sessions(date(2026, 10, 20), date(2026, 11, 4))  # .. Wed 11-04
+    assert session_of(sessions, DAILY, date(2026, 11, 4)) == date(2026, 11, 4)
+    assert session_of(sessions, WEEKLY, date(2026, 11, 4)) == date(2026, 10, 30)
+
+
+def test_session_of_follows_the_nyse_calendar() -> None:
+    sessions = market_sessions(date(2026, 11, 5), date(2026, 11, 28))
+    assert session_of(sessions, DAILY, date(2026, 11, 25)) == date(2026, 11, 25)
+    assert session_of(sessions, DAILY, date(2026, 11, 26)) == date(2026, 11, 25)  # Thanksgiving
+    assert session_of(sessions, DAILY, date(2026, 11, 22)) == date(2026, 11, 20)  # Sunday
+    assert session_of(sessions, WEEKLY, date(2026, 11, 28)) == date(2026, 11, 27)  # Saturday after the short week
+
+
+def _bars_until(last: str) -> pd.DataFrame:
+    return pd.DataFrame({"close": 1.0}, index=pd.bdate_range("2026-11-16", last))
+
+
+def test_lagging_symbols_ignores_symbols_without_data() -> None:
+    data = {"A": _bars_until("2026-11-25"), "SPY": _bars_until("2026-11-23")}
+    assert lagging_symbols(data, ["A", "SPY", "GONE"], date(2026, 11, 25)) == ["SPY"]
+
+
+def test_refetch_lagging_keeps_the_newer_bars(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: List[List[str]] = []
+
+    def fake_fetch(tickers: List[str], _session: date, _lookback_days: int) -> Dict[str, pd.DataFrame]:
+        calls.append(list(tickers))
+        return {"B": _bars_until("2026-11-25"), "C": _bars_until("2026-11-20")}
+
+    monkeypatch.setattr(run_p24_scan, "fetch_daily", fake_fetch)
+    data = {"A": _bars_until("2026-11-25"), "B": _bars_until("2026-11-23"), "C": _bars_until("2026-11-23")}
+    healed = refetch_lagging(data, ["A", "B", "C"], date(2026, 11, 25), date(2026, 11, 25), 400, pause_s=0.0)
+    assert calls == [["B", "C"]] and healed == 1
+    assert data["B"].index[-1] == pd.Timestamp("2026-11-25")
+    assert data["C"].index[-1] == pd.Timestamp("2026-11-23")  # older answer does not replace the cached bars
+    assert refetch_lagging(data, ["A", "B"], date(2026, 11, 25), date(2026, 11, 25), 400, pause_s=0.0) == 0
+    assert len(calls) == 1
 
 
 def test_live_params_apply_frozen_calibration() -> None:
@@ -133,12 +169,6 @@ def test_merge_fresh_overlays_recent_bars() -> None:
     merged = merge_fresh({"A": cached, "B": pd.DataFrame()}, {"A": fresh, "C": fresh})
     assert sorted(merged) == ["A", "C"]
     assert merged["A"]["close"].tolist() == [1.0, 2.0, 3.5, 4.0]
-
-
-def test_is_stale_allows_holidays_only() -> None:
-    assert not is_stale(date(2026, 11, 6), date(2026, 11, 6))
-    assert not is_stale(date(2026, 4, 2), date(2026, 4, 6))  # Thursday before Good Friday, run Monday
-    assert is_stale(date(2026, 10, 30), date(2026, 11, 6))
 
 
 def test_default_as_of_waits_for_the_close() -> None:

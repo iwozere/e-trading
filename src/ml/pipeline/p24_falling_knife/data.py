@@ -90,6 +90,20 @@ def _sessions(start: date, end: date) -> pd.DatetimeIndex:
     return pd.DatetimeIndex(days).tz_localize(None).normalize()
 
 
+def market_sessions(start: date, end: date) -> pd.DatetimeIndex:
+    """
+    NYSE (XNYS) sessions in ``[start, end]``.
+
+    Args:
+        start: First calendar date.
+        end: Last calendar date.
+
+    Returns:
+        Tz-naive, normalized session dates, ascending.
+    """
+    return _sessions(start, end)
+
+
 def to_weekly(daily: pd.DataFrame, as_of: Optional[date] = None) -> pd.DataFrame:
     """
     Resample daily bars to W-FRI weeks; each week is labelled with its last actual session.
