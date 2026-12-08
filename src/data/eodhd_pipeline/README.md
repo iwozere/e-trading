@@ -9,8 +9,10 @@ delistings and almost none before).
 EODHD's terms let a private user keep what was downloaded, so this is a kept dataset, not a research window like
 Sharadar. It has prices, splits and dividends only: no fundamentals, no delisting reasons or deal terms.
 
-**Status: built and tested; mechanics run on the free key (2026-11-22). Needs the paid "EOD Historical Data — All
-World" plan ($19.99 a month) for the real download.**
+**Status:** US common stocks downloaded and built 2026-11-22 (paid "EOD Historical Data — All World" month, plan
+cancelled for 2026-12-22). Since 2026-12-08 the same pipeline also holds US ETFs (`eodhd-etf`), Swiss stocks and ETFs
+(`eodhd-ch`, `universe --exchange SW`), whole-exchange days that bring a store up to date (`bulk`) and daily news
+sentiment (`sentiment`).
 
 ## Read first
 
@@ -32,6 +34,13 @@ World" plan ($19.99 a month) for the real download.**
   the FMP vintage
 - `EodhdStore`: same reader shape as `FmpStore`, so the P24 helpers and the event bench run on it
 - `quota` / `status`: plan and calls left today (free of charge); progress and store summary
+- `universe --exchange SW` (or `XETRA`, `LSE`, …): one data root per EODHD exchange; outside the US every venue of
+  the exchange is kept; dividends are kept in the listing's currency
+- `bulk --start DATE`: whole-exchange days (bars, splits, dividends; 300 calls a day) saved under `raw/bulk`; the
+  build appends them to each security's downloaded history, so a store is brought up to date without downloading
+  every security again
+- `sentiment`: EODHD's daily news sentiment (article count and mean polarity, from 2012–2015) for every security that
+  traded since 2012, 5 calls each, resumable; table in `sentiment/daily.parquet`
 
 ## Quick Start
 
@@ -42,6 +51,19 @@ python -m src.data.eodhd_pipeline.cli download
 python -m src.data.eodhd_pipeline.cli build
 python -m src.data.eodhd_pipeline.cli crosscheck
 python -m src.data.eodhd_pipeline.cli status
+
+# another exchange, its own data root; then the newest days and the news sentiment
+python -m src.data.eodhd_pipeline.cli --data-root D:/data-cache/eodhd-ch universe --exchange SW --types "Common Stock" ETF
+python -m src.data.eodhd_pipeline.cli --data-root D:/data-cache/eodhd-ch download
+python -m src.data.eodhd_pipeline.cli --data-root D:/data-cache/eodhd-ch bulk --start 2026-12-08
+python -m src.data.eodhd_pipeline.cli --data-root D:/data-cache/eodhd-ch build --no-fmp
+python -m src.data.eodhd_pipeline.cli --data-root D:/data-cache/eodhd-ch sentiment
+```
+
+```python
+from src.data.eodhd_pipeline.sentiment import load_sentiment
+
+news = load_sentiment(default_data_root())   # security_id, date, count, normalized
 ```
 
 ```python
@@ -70,4 +92,5 @@ daily = load_daily_batch(cast(Any, store), [s.security_id for s in delisted[:100
 ## Configuration
 
 - `EODHD_API_KEY` in the project configuration (the existing key; upgrading the plan does not change it)
-- Data root `<DATA_CACHE_DIR>/eodhd-data/` (outside the repository)
+- Data root `<DATA_CACHE_DIR>/eodhd-data/` (outside the repository); `--data-root` for the others
+  (`eodhd-etf`: US ETFs plus `fx_index/` with every FX pair and index, fetched by a one-off script; `eodhd-ch`: SIX)

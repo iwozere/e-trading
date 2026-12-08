@@ -1,7 +1,9 @@
 """
-EODHD HTTP client: symbol lists, end-of-day bars, splits, dividends and the account's quota.
+EODHD HTTP client: symbol lists, end-of-day bars, splits, dividends, whole-exchange days, news sentiment and the
+account's quota.
 
-Every request costs one API call, a 404 included. The client counts calls, keeps below the per-minute limit and
+Every request costs one API call, a 404 included; a whole-exchange day costs ``BULK_CALLS`` and sentiment
+``SENTIMENT_CALLS`` per symbol. The client counts calls, keeps below the per-minute limit and
 turns EODHD's answers into three exceptions the downloader acts on:
 
 - ``QuotaExhausted`` (HTTP 402, or 429 after the retries): stop for the day.
@@ -21,7 +23,7 @@ from typing import Any, Callable, Optional
 import httpx
 import pandas as pd
 
-from src.data.eodhd_pipeline.config import API_BASE, EXCHANGE
+from src.data.eodhd_pipeline.config import API_BASE, BULK_CALLS, EXCHANGE, SENTIMENT_CALLS
 
 _RETRY_STATUS = (429, 500, 502, 503, 504)
 _ATTEMPTS = 4
@@ -97,16 +99,24 @@ class EodhdClient:
         """Close the connection pool."""
         self._client.close()
 
-    def _count(self) -> None:
+    def _count(self, weight: int = 1) -> None:
         with self._lock:
-            self.calls += 1
+            self.calls += weight
 
-    def _get(self, path: str, params: Optional[dict[str, Any]] = None, counted: bool = True) -> Any:
-        """Return the JSON payload, or None on 404."""
+    def _get(self, path: str, params: Optional[dict[str, Any]] = None, counted: bool = True, weight: int = 1) -> Any:
+        """
+        Return the JSON payload, or None on 404.
+
+        Args:
+            path: API path below ``API_BASE``.
+            params: Query parameters besides the token and format.
+            counted: The request costs calls (``/user`` does not).
+            weight: Calls EODHD charges for one request (bulk and sentiment requests cost more than one).
+        """
         for attempt in range(_ATTEMPTS):
             self._pacer.wait()
             if counted:
-                self._count()
+                self._count(weight)
             response = self._client.get(f"{API_BASE}{path}", params={"api_token": self._key, "fmt": "json", **(params or {})})
             status = response.status_code
             if status == 404:
@@ -184,3 +194,39 @@ class EodhdClient:
         """Return a symbol's dividends as delivered (``date`` = ex-date, ``value``, ``unadjustedValue``, ``currency``, …)."""
         payload = self._get(f"/div/{code}.{exchange}")
         return [row for row in payload or [] if isinstance(row, dict)]
+
+    def bulk_day(self, exchange: str, day: date, kind: Optional[str] = None) -> list[dict[str, Any]]:
+        """
+        Return one trading day of a whole exchange (``BULK_CALLS`` calls).
+
+        Args:
+            exchange: EODHD exchange code (``US``, ``SW``, …).
+            day: The trading day.
+            kind: None for bars, ``splits`` or ``dividends`` for that day's events.
+
+        Returns:
+            Rows as delivered, each with ``code``; bars carry ``open`` … ``adjusted_close``, ``volume`` (as traded on
+            that day), dividends ``dividend``, ``unadjustedValue`` and ``currency``, splits ``split``.
+        """
+        params = {"date": day.isoformat(), **({"type": kind} if kind else {})}
+        payload = self._get(f"/eod-bulk-last-day/{exchange}", params, weight=BULK_CALLS)
+        return [row for row in payload or [] if isinstance(row, dict) and row.get("code")]
+
+    def sentiments(self, symbols: list[str], start: Optional[date] = None, end: Optional[date] = None) -> dict[str, list[dict[str, Any]]]:
+        """
+        Return the daily news sentiment of several symbols (``SENTIMENT_CALLS`` calls per symbol, known or not).
+
+        Args:
+            symbols: Full EODHD symbols (``AAPL.US``, ``NESN.SW``).
+            start: First day; None for the whole history.
+            end: Last day; None for today.
+
+        Returns:
+            ``{SYMBOL (upper case): [{date, count, normalized}, ...]}``; symbols without news are absent.
+        """
+        params = {"s": ",".join(symbols), **{key: value.isoformat() for key, value in (("from", start), ("to", end)) if value is not None}}
+        payload = self._get("/sentiments", params, weight=SENTIMENT_CALLS * len(symbols))
+        if not isinstance(payload, dict):
+            return {}
+        return {str(key).upper(): [row for row in rows if isinstance(row, dict) and "date" in row]
+                for key, rows in payload.items() if isinstance(rows, list)}

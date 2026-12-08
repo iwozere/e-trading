@@ -29,6 +29,18 @@ All commands run from the project root with the project `.venv`. `CLI` below mea
 9. Optional while the month lasts: a second `CLI universe` and `CLI download` near the end catches stocks that
    delisted in between (only new codes are downloaded).
 
+## Before the plan ends (extras, 2026-12)
+
+`D:\data-cache\eodhd_extra.ps1` runs every step below; each is resumable, so run the script again after the daily
+quota resets (00:00 UTC) until its log (`eodhd-data/logs/extra_*.log`) shows nothing left, and once more a day or
+two before the plan ends.
+
+1. Swiss stocks and ETFs: `CLI --data-root <root>/eodhd-ch universe --exchange SW --types "Common Stock" ETF`, then
+   `download` and `build --no-fmp` (about 7,700 calls).
+2. Newest days: `CLI bulk --start <day after the download>` per data root (300 calls a day), then `build`.
+3. News sentiment: `CLI sentiment` per data root (5 calls per security that traded since 2012).
+4. Copy the data roots to the Pi and the backup disk.
+
 ## Reading the cross-check (`reports/crosscheck_summary.json`)
 
 | Number | Expect | If not |

@@ -1,7 +1,8 @@
 """
 Build the local Parquet store from the raw EODHD files.
 
-The build is repeatable: it replaces ``<data_root>/store`` and never changes ``raw``. Store layout::
+The build is repeatable: it replaces ``<data_root>/store`` and never changes ``raw``. Saved whole-exchange days
+(``raw/bulk``, see ``bulk.py``) extend each security's downloaded history. Store layout::
 
     reference/securities.parquet      one row per security, FMP-vintage column names plus EODHD extras
     events/splits.parquet             adjust() form, by security_id
@@ -23,7 +24,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from src.data.eodhd_pipeline import config
-from src.data.eodhd_pipeline.convert import BAR_COLUMNS, bars_frame, dividends_frame, splits_frame
+from src.data.eodhd_pipeline.bulk import load_bulk, saved_days, security_frames
+from src.data.eodhd_pipeline.convert import BAR_COLUMNS
 from src.data.eodhd_pipeline.download import read_history
 from src.data.eodhd_pipeline.mapping import map_to_fmp
 from src.data.eodhd_pipeline.universe import load_universe
@@ -86,18 +88,20 @@ def build_store(data_root: Path, fmp_securities: Optional[pd.DataFrame] = None) 
     dividend_parts: list[pd.DataFrame] = []
     ranges: dict[int, tuple[Any, Any, int]] = {}
     restricted = limited = 0
+    exchanges = universe["api_exchange"] if "api_exchange" in universe.columns else pd.Series(config.EXCHANGE, index=universe.index)
+    currencies = universe["currency"].where(universe["currency"].notna(), "USD") if "currency" in universe.columns else pd.Series("USD", index=universe.index)
+    bulk = {exchange: load_bulk(data_root, exchange) for exchange in sorted(set(exchanges))}
+    bulk_days = {exchange: [day.isoformat() for day in saved_days(data_root, exchange)] for exchange in bulk}
     try:
-        for sid, code in zip(universe["security_id"].astype(int), universe["eodhd_code"]):
+        for sid, code, exchange, currency in zip(universe["security_id"].astype(int), universe["eodhd_code"], exchanges, currencies):
             payload = read_history(data_root, sid)
             if payload is None or payload.get("code") != code:
                 continue
             restricted += bool(payload.get("events_restricted"))
             limited += bool(payload.get("plan_limited"))
-            splits = splits_frame(payload.get("splits") or [])
-            bars = bars_frame(payload.get("eod") or [], splits, config.VOLUME_SPLIT_ADJUSTED)
+            bars, splits, dividends = security_frames(payload, bulk[exchange].get(code), str(currency).upper())
             if not splits.empty:
                 split_parts.append(splits.assign(security_id=sid))
-            dividends = dividends_frame(payload.get("dividends") or [], splits)
             if not dividends.empty:
                 dividend_parts.append(dividends.assign(security_id=sid))
             if bars.empty:
@@ -135,6 +139,7 @@ def build_store(data_root: Path, fmp_securities: Optional[pd.DataFrame] = None) 
         "splits": len(splits_all), "dividends": len(dividends_all),
         "mapped_to_fmp": int(securities["fmp_security_id"].notna().sum()),
         "plan_limited_files": limited, "events_restricted_files": restricted,
+        "bulk_days": {exchange: [days[0], days[-1], len(days)] for exchange, days in bulk_days.items() if days},
         "coverage_by_last_trade_year": coverage_by_year(securities) if fmp_securities is not None else [],
     }
     meta = store / config.BUILD_INFO

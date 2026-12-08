@@ -21,7 +21,9 @@ from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
 
-UNIVERSE_COLUMNS = ["security_id", "eodhd_code", "symbol", "name", "exchange", "eodhd_type", "isin", "currency", "listed"]
+#: ``exchange`` is the listing venue from the symbol list; ``api_exchange`` the EODHD exchange code the data is
+#: requested under (``US`` for every US venue, ``SW`` for SIX).
+UNIVERSE_COLUMNS = ["security_id", "eodhd_code", "symbol", "name", "exchange", "eodhd_type", "isin", "currency", "listed", "api_exchange"]
 
 
 def base_symbol(code: str) -> str:
@@ -30,7 +32,7 @@ def base_symbol(code: str) -> str:
 
 
 def listing_frame(live: pd.DataFrame, delisted: pd.DataFrame, types: Iterable[str] = config.DEFAULT_TYPES,
-                  exchanges: Iterable[str] | None = config.MAIN_EXCHANGES) -> pd.DataFrame:
+                  exchanges: Iterable[str] | None = config.MAIN_EXCHANGES, api_exchange: str = config.EXCHANGE) -> pd.DataFrame:
     """
     Combine the two symbol lists into one row per code.
 
@@ -39,10 +41,11 @@ def listing_frame(live: pd.DataFrame, delisted: pd.DataFrame, types: Iterable[st
         delisted: The same list with ``delisted=1``.
         types: EODHD ``Type`` values to keep.
         exchanges: ``Exchange`` values to keep; None keeps every venue.
+        api_exchange: EODHD exchange code the lists came from.
 
     Returns:
-        ``eodhd_code``, ``symbol``, ``name``, ``exchange``, ``eodhd_type``, ``isin``, ``currency``, ``listed``;
-        delisted codes first, then live, each sorted by code. A code on both lists counts as live.
+        ``eodhd_code``, ``symbol``, ``name``, ``exchange``, ``eodhd_type``, ``isin``, ``currency``, ``listed``,
+        ``api_exchange``; delisted codes first, then live, each sorted by code. A code on both lists counts as live.
     """
     parts = []
     for frame, listed in ((delisted, False), (live, True)):
@@ -68,6 +71,7 @@ def listing_frame(live: pd.DataFrame, delisted: pd.DataFrame, types: Iterable[st
         "isin": rows["Isin"].where(rows["Isin"].notna() & (rows["Isin"] != ""), None),
         "currency": rows["Currency"],
         "listed": rows["listed"].astype(bool),
+        "api_exchange": api_exchange,
     })
     return out.sort_values(["listed", "eodhd_code"]).reset_index(drop=True)[columns]
 
@@ -105,9 +109,16 @@ class IdRegistry:
 
 
 def build_universe(client: EodhdClient, data_root: Path, types: Iterable[str] = config.DEFAULT_TYPES,
-                   exchanges: Iterable[str] | None = config.MAIN_EXCHANGES) -> pd.DataFrame:
+                   exchanges: Iterable[str] | None = config.MAIN_EXCHANGES, exchange: str = config.EXCHANGE) -> pd.DataFrame:
     """
     Download both symbol lists (two API calls), keep them under ``raw/symbols`` and write ``universe.parquet``.
+
+    Args:
+        client: EODHD client.
+        data_root: Data root (one exchange per data root).
+        types: EODHD ``Type`` values to keep.
+        exchanges: Listing venues to keep; None keeps every venue of the exchange.
+        exchange: EODHD exchange code (``US``, ``SW``, …).
 
     Returns:
         The universe (``UNIVERSE_COLUMNS``).
@@ -115,8 +126,8 @@ def build_universe(client: EodhdClient, data_root: Path, types: Iterable[str] = 
     Raises:
         EodhdError: EODHD returned no delisted symbols.
     """
-    delisted = client.symbols(delisted=True)
-    live = client.symbols()
+    delisted = client.symbols(exchange, delisted=True)
+    live = client.symbols(exchange)
     if delisted.empty:
         raise EodhdError("EODHD returned no delisted symbols")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
@@ -124,7 +135,7 @@ def build_universe(client: EodhdClient, data_root: Path, types: Iterable[str] = 
     symbols_dir.mkdir(parents=True, exist_ok=True)
     delisted.to_json(symbols_dir / f"delisted_{stamp}.json", orient="records")
     live.to_json(symbols_dir / f"live_{stamp}.json", orient="records")
-    universe = listing_frame(live, delisted, types, exchanges)
+    universe = listing_frame(live, delisted, types, exchanges, exchange)
     registry = IdRegistry.load(data_root)
     universe.insert(0, "security_id", registry.assign(universe["eodhd_code"]))
     registry.save(data_root)
@@ -136,7 +147,7 @@ def build_universe(client: EodhdClient, data_root: Path, types: Iterable[str] = 
 
 def load_universe(data_root: Path) -> pd.DataFrame:
     """
-    Read ``universe.parquet``.
+    Read ``universe.parquet`` (universes written before ``api_exchange`` existed are US).
 
     Raises:
         FileNotFoundError: ``universe`` has not been run.
@@ -144,4 +155,7 @@ def load_universe(data_root: Path) -> pd.DataFrame:
     path = data_root / config.UNIVERSE_FILE
     if not path.exists():
         raise FileNotFoundError(f"no universe under {data_root}; run the universe command first")
-    return pd.read_parquet(path)
+    universe = pd.read_parquet(path)
+    if "api_exchange" not in universe.columns:
+        universe["api_exchange"] = config.EXCHANGE
+    return universe

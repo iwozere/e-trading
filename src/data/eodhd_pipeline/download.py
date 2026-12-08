@@ -80,9 +80,9 @@ def _write_history(data_root: Path, security_id: int, payload: dict[str, Any]) -
     tmp.replace(path)
 
 
-def load_progress(data_root: Path) -> dict[str, dict[str, Any]]:
-    """Return the last progress line of each code (later lines win)."""
-    path = data_root / config.PROGRESS_FILE
+def load_progress(data_root: Path, file: str = config.PROGRESS_FILE) -> dict[str, dict[str, Any]]:
+    """Return the last progress line of each code (later lines win) of a progress file below the data root."""
+    path = data_root / file
     out: dict[str, dict[str, Any]] = {}
     if not path.exists():
         return out
@@ -105,7 +105,7 @@ def finished_codes(progress: dict[str, dict[str, Any]]) -> set[str]:
 
 
 def fetch_security(client: EodhdClient, data_root: Path, security_id: int, code: str, allow_limited: bool = False,
-                   free_plan: bool = False) -> dict[str, Any]:
+                   free_plan: bool = False, exchange: str = config.EXCHANGE) -> dict[str, Any]:
     """
     Download one security's bars, splits and dividends and write its raw file.
 
@@ -116,6 +116,7 @@ def fetch_security(client: EodhdClient, data_root: Path, security_id: int, code:
         code: EODHD code (``ABC`` or ``ABC_old``).
         allow_limited: Accept a plan-limited history and missing event endpoints (free-key dry runs only).
         free_plan: The key is on the free plan; the history is marked plan-limited even without EODHD's warning.
+        exchange: EODHD exchange code of the security.
 
     Returns:
         The progress record (``status`` = ``ok`` or ``missing``).
@@ -125,7 +126,7 @@ def fetch_security(client: EodhdClient, data_root: Path, security_id: int, code:
         QuotaExhausted: The quota ran out.
         EodhdError: Any other API error.
     """
-    rows, limited = client.eod_rows(code)
+    rows, limited = client.eod_rows(code, exchange=exchange)
     limited = limited or free_plan
     if limited and not allow_limited:
         raise PlanLimited(f"{code}: EODHD cut the history to the plan's limit")
@@ -136,8 +137,8 @@ def fetch_security(client: EodhdClient, data_root: Path, security_id: int, code:
     payload: dict[str, Any] = {"code": code, "security_id": security_id, "fetched_at": record["at"], "eod": rows,
                                "plan_limited": limited, "events_restricted": False}
     try:
-        payload["splits"] = client.splits(code)
-        payload["dividends"] = client.dividends(code)
+        payload["splits"] = client.splits(code, exchange)
+        payload["dividends"] = client.dividends(code, exchange)
     except PlanRestricted as exc:
         if not allow_limited:
             raise PlanLimited(f"{code}: {exc}") from exc
@@ -147,8 +148,9 @@ def fetch_security(client: EodhdClient, data_root: Path, security_id: int, code:
             "events_restricted": payload["events_restricted"]}
 
 
-def _append_progress(data_root: Path, records: Iterable[dict[str, Any]]) -> None:
-    path = data_root / config.PROGRESS_FILE
+def append_progress(data_root: Path, records: Iterable[dict[str, Any]], file: str = config.PROGRESS_FILE) -> None:
+    """Append progress records (one JSON line each) to a progress file below the data root."""
+    path = data_root / file
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         for record in records:
@@ -212,7 +214,8 @@ def download_histories(client: EodhdClient, data_root: Path, universe: pd.DataFr
         _logger.info("EODHD quota: %d calls left today; this run may use %d", left, budget)
     start_calls = client.calls
     batch = max(workers, 1) * _BATCH_PER_WORKER
-    records = list(zip(rows["security_id"].astype(int), rows["eodhd_code"]))
+    exchanges = rows["api_exchange"] if "api_exchange" in rows.columns else pd.Series(config.EXCHANGE, index=rows.index)
+    records = list(zip(rows["security_id"].astype(int), rows["eodhd_code"], exchanges))
     position = rounds = 0
     with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
         while position < len(records):
@@ -226,7 +229,8 @@ def download_histories(client: EodhdClient, data_root: Path, universe: pd.DataFr
             chunk = records[position:position + size]
             position += len(chunk)
             rounds += 1
-            futures = [(code, pool.submit(fetch_security, client, data_root, sid, code, allow_limited, free_plan)) for sid, code in chunk]
+            futures = [(code, pool.submit(fetch_security, client, data_root, sid, code, allow_limited, free_plan, exchange))
+                       for sid, code, exchange in chunk]
             finished: list[dict[str, Any]] = []
             for code, future in futures:
                 try:
@@ -242,7 +246,7 @@ def download_histories(client: EodhdClient, data_root: Path, universe: pd.DataFr
                     summary.errors.append(f"{code}: {exc}")
                     finished.append({"code": code, "status": "error", "error": str(exc)[:300],
                                      "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
-            _append_progress(data_root, finished)
+            append_progress(data_root, finished)
             summary.done += sum(1 for r in finished if r["status"] == "ok")
             summary.missing += sum(1 for r in finished if r["status"] == "missing")
             summary.plan_limited = summary.plan_limited or any(r.get("plan_limited") or r.get("events_restricted") for r in finished)

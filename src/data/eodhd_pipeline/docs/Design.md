@@ -25,7 +25,9 @@ universe  ->  download  ->  build  ->  store  ->  research (P24 helpers, event b
 | `build.py` | Parquet store and `build_info.json` |
 | `store.py` | `EodhdStore` reader (`FmpStore` shape) |
 | `crosscheck.py` | Adjustment and vendor checks |
-| `cli.py` | `quota | universe | download | build | crosscheck | status` |
+| `bulk.py` | Whole-exchange days (`/eod-bulk-last-day`) and their merge into a security's history |
+| `sentiment.py` | Resumable `/sentiments` download and the `sentiment/daily.parquet` table |
+| `cli.py` | `quota | universe | download | bulk | build | crosscheck | sentiment | status` |
 
 ### Data root
 
@@ -36,9 +38,16 @@ universe  ->  download  ->  build  ->  store  ->  research (P24 helpers, event b
   raw/symbols/                 both symbol lists as delivered, by date
   raw/history/NN/<id>.json.gz  bars, splits and dividends of one security as delivered
   raw/progress.jsonl           one line per finished attempt
+  raw/bulk/<EXCH>/<day>.json.gz  one whole-exchange day: bars, splits, dividends as delivered
+  raw/sentiment/NN/<id>.json.gz  daily news sentiment of one security as delivered
+  raw/sentiment_progress.jsonl
   store/                       built from raw/ (replaced by every build)
+  sentiment/daily.parquet      security_id, date, count, normalized (outside store/: the build replaces store/)
   reports/                     cross-check output
 ```
+
+One data root holds one EODHD exchange; `universe.parquet` records it in `api_exchange` (universes written before
+that column existed are read as `US`).
 
 Raw files are named by id, not code: `CON`, `PRN`, `AUX`, `NUL` are real tickers and reserved file names on Windows.
 
@@ -57,6 +66,13 @@ From EODHD's documentation, checked on 2026-11-22. Volume and splits are verifie
 - A delisted symbol whose ticker was reused is renamed `ABC_old`, `ABC_old1`, … (1,768 such delisted common stocks).
 - The free plan answers a whole-history request with one year of bars and **no** warning row (a request with a
   `from` date before that year gets a warning row). The download therefore checks `/user` for the plan first.
+- Measured 2026-12-08 on the paid key: `/eod-bulk-last-day/<EXCH>` costs 100 calls per request (bars, `type=splits`
+  and `type=dividends` each); its bars are as traded on the day (volume included), bulk dividends carry `dividend`
+  (in place of `value`) and `unadjustedValue`. A US holiday still returns a few thousand OTC rows.
+- `/sentiments` costs 5 calls per symbol named, known or not; it returns `{SYMBOL: [{date, count, normalized}]}`
+  from 2012–2015, also for delisted symbols (TWTR), ETFs (SPY) and other exchanges (NESN.SW); `ABC_old` codes return
+  nothing. Not in this plan (HTTP 403): fundamentals, index constituents, ETF holdings, intraday, calendars, economic
+  events, macro indicators, insider transactions, technicals, options, historical market cap, bond yields.
 
 ## Data Flow
 
@@ -69,6 +85,12 @@ From EODHD's documentation, checked on 2026-11-22. Volume and splits are verifie
 3. `build`: per security, splits -> raw volume (`volume / product of later split ratios`) -> raw-basis dividends
    (`unadjustedValue`, else `value` times the later split ratios) -> bucket files by `security_id % 64`.
 4. `store`: reads like `FmpStore`; `adjust()` turns raw bars plus events into split- or total-return-adjusted bars.
+5. `bulk` (optional): weekdays from `--start` to yesterday, one file per day; the build appends bars dated after the
+   security's last downloaded bar and adds splits and dividends dated on or after its download day. The history's
+   volume is converted back with the splits known on its download day only; bulk bars are already as traded. Bulk
+   bars get no `closeadj_vendor`: EODHD's adjusted close of a bulk day is on that day's basis, not the history's.
+6. `sentiment` (optional): securities with a bar on or after `--since` (default 2012-01-01) and no `_old` code, 10
+   symbols per request; one raw file per security, then `sentiment/daily.parquet`.
 
 ## Design Decisions
 

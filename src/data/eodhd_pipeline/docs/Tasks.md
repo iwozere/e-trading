@@ -14,14 +14,15 @@
       FMP on 4 pairs. Found and fixed: the daily reserve swallowed small quotas; the free plan cuts a whole-history
       request without a warning (now detected via `/user`)
 - [x] Sharadar `eodhd-check` uses this client (one copy of the code)
+- [x] Paid month bought 2026-11-22; US common stocks downloaded, built, cross-checked (numbers in the project memory)
+- [x] US ETFs downloaded into their own data root (`--types ETF`, 2026-12-08)
+- [x] `universe --exchange` (one data root per exchange; dividends in the listing's currency) — SW 2026-12-08
+- [x] `bulk`: whole-exchange days merged into the build, to bring a store up to date before the plan ends
+- [x] `sentiment`: daily news sentiment, resumable, `sentiment/daily.parquet`
 
-### 🔄 WAITING FOR THE OWNER
-- [ ] Buy one EODHD EOD month ($19.99), then follow the [Runbook](Runbook.md)
-
-### 🚀 PLANNED — on purchase day (needs the paid key)
-- [ ] Confirm the conversion facts on real data: split format, `unadjustedValue`, split-adjusted volume (crosscheck)
-- [ ] Measure raw size, download time and failures; fill the [VERIFY] items in Requirements
-- [ ] Record the delisted coverage per period (`status`) in the project memory, not in git
+### 🔄 BEFORE THE PLAN ENDS (2026-12-22)
+- [ ] Run `D:\data-cache\eodhd_extra.ps1` until nothing is left, and once more about 2026-12-21 for the newest days
+- [ ] Copy `eodhd-data`, `eodhd-etf`, `eodhd-ch` to the Pi and the backup disk
 
 ### 🚀 PLANNED — after the download
 - [ ] Rerun the survivor-bias question on the recorded results (quality-value, momentum, falling knife) with the
@@ -37,6 +38,9 @@
   one purchase month this is rare and not detected.
 - No delisting reasons, no deal consideration: the delisting return is unknown.
 - No OTC history: the post-delisting life of a stock is absent, as in the other stores.
+- Bulk-day bars have no `closeadj_vendor`, so the adjustment cross-check covers the downloaded history only.
+- Sentiment is keyed by today's ticker: a delisted code whose ticker was reused carries `_old` and is skipped, but a
+  ticker that changed hands without EODHD renaming the old code would mix two companies.
 
 ## Testing Requirements
 - [x] Client error classes, retries, pacing, quota

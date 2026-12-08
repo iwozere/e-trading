@@ -35,9 +35,24 @@ DAILY_RESERVE = 200
 #: The vendor cross-check (volume ratio against the FMP vintage) verifies this on the paid key.
 VOLUME_SPLIT_ADJUSTED = True
 
+#: Calls EODHD charges for one whole-exchange day (bars, splits or dividends).
+BULK_CALLS = 100
+#: Calls EODHD charges per symbol of a sentiment request (unknown symbols included).
+SENTIMENT_CALLS = 5
+#: Symbols per sentiment request.
+SENTIMENT_BATCH = 10
+#: Sentiment is downloaded for securities that traded on or after this day (EODHD's news starts in 2012-2015).
+SENTIMENT_SINCE = "2012-01-01"
+
 SYMBOLS_DIR = "raw/symbols"
 HISTORY_DIR = "raw/history"
 PROGRESS_FILE = "raw/progress.jsonl"
+#: Whole-exchange days: ``raw/bulk/<exchange>/<YYYY-MM-DD>.json.gz``.
+BULK_DIR = "raw/bulk"
+SENTIMENT_RAW_DIR = "raw/sentiment"
+SENTIMENT_PROGRESS_FILE = "raw/sentiment_progress.jsonl"
+#: Built sentiment table; outside ``store/`` because the store build replaces that folder.
+SENTIMENT_FILE = "sentiment/daily.parquet"
 UNIVERSE_FILE = "universe.parquet"
 IDS_FILE = "ids.json"
 STORE_DIR = "store"
