@@ -8,6 +8,27 @@ signal that exists is a generic size / pipeline-depth factor: a two-feature rule
 assets) matches a return-trained model, and the M&A-specific features (acquirer demand, deal heat) add about
 nothing. Numbers in the ADDED/CHANGED 2026-11-10 entries below.
 
+Last check before parking (2026-11-11): **next all-time high after a pick.** For every learned top-25 pick in
+the learned window (75 monthly snapshots 2018-09..2024-11, 1,875 picks, 235 companies), the ATH is the
+highest split-adjusted close on file up to `as_of`, and the next ATH is the first close after `as_of` above
+it (prices to 2026-11-10, dumped from `p22_price_daily` / `p22_corporate_action`; one-off script, not in
+the repo).
+
+| | learned top 25 | naive top 25 | universe | universe, >=3y history |
+|---|---|---|---|---|
+| median close vs ATH at pick | -70% | -69% | -80% | -86% |
+| new ATH within 12 months | 15.8% | 14.6% | 13.4% | 10.4% |
+| new ATH within 24 months | 22.4% | 22.1% | 18.3% | 14.9% |
+| new ATH by 2026-11-10 | 30.5% | 28.0% | 22.6% | 19.4% |
+| median months to ATH (when hit) | 13 | 13 | 10 | 12 |
+
+The lead over the universe is composition, not skill: within each distance-from-ATH bucket the picks
+match the universe (new ATH within 24 months: >90% below 0% vs 0.6%; 60-90% below 5.4% vs 6.6%; 30-60%
+below 28.9% vs 29.1%; <30% below 68.7% vs 70.3%). Distance from the ATH decides it. Of the 235 unique
+candidates, 82 (35%) have made a new ATH since first flagged, mostly names already near it; none of the
+54 flagged more than 90% below it has. Caveat: "ATH" is the highest close on file and pre-2021 history is
+thin, so short histories make a new ATH easier.
+
 Still running unchanged: the 21 scheduled P22 jobs, including the weekly backtest email (Saturday) and the
 label-review digest (Monday), as a cheap record of whether anything changes as labels accumulate.
 Known open flaw: daily dossiers are still built for the composite top 25, a ranking at -14 pts vs the
