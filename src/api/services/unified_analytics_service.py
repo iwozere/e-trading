@@ -228,6 +228,7 @@ class UnifiedAnalyticsService:
                 notification_data = {
                     "delivery_rates": await self.get_notification_delivery_rates(days=days),
                     "channel_comparison": await self.get_notification_channel_comparison(days=days),
+                    "daily": await self.get_notification_aggregated_stats(granularity="daily", days=days),
                     "success_trend": await self.get_notification_trends(metric="success_rate", days=days),
                 }
             except Exception as e:
@@ -243,7 +244,7 @@ class UnifiedAnalyticsService:
                 "notifications": notification_data,
                 "trading": trading_data,
                 "cross_domain_insights": {
-                    "total_system_health": self._calculate_system_health_score(notification_data, trading_data)
+                    "total_system_health": self._calculate_system_health_score(notification_data)
                 },
             }
 
@@ -278,35 +279,25 @@ class UnifiedAnalyticsService:
 
     # Helper Methods
 
-    def _calculate_system_health_score(
-        self, notification_data: Dict[str, Any], trading_data: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    def _calculate_system_health_score(self, notification_data: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Calculate overall system health score based on all analytics.
+        Calculate the system health score from the analytics that exist today.
+
+        Trading analytics are not implemented, so only notification delivery
+        counts. Without any deliveries there is no score.
 
         Args:
             notification_data: Notification analytics data
-            trading_data: Trading analytics data
 
         Returns:
             System health score and breakdown
         """
         try:
-            # Calculate notification health score
-            notification_score = 0.5  # Default neutral score
+            statistics = notification_data.get("delivery_rates", {}).get("overall_statistics", {})
+            if not statistics.get("total_messages"):
+                return {"overall_score": None, "health_status": "unknown", "breakdown": {}, "recommendations": []}
 
-            if "delivery_rates" in notification_data and "overall_statistics" in notification_data["delivery_rates"]:
-                success_rate = notification_data["delivery_rates"]["overall_statistics"].get("success_rate", 0)
-                notification_score = success_rate
-
-            # Calculate trading health score (future)
-            trading_score = 0.5  # Default neutral score when not implemented
-
-            # Calculate overall score (weighted average)
-            notification_weight = 0.4
-            trading_weight = 0.6  # Trading is more critical for system health
-
-            overall_score = notification_score * notification_weight + trading_score * trading_weight
+            overall_score = statistics.get("success_rate", 0.0)
 
             # Determine health status
             if overall_score >= 0.8:
@@ -321,52 +312,27 @@ class UnifiedAnalyticsService:
             return {
                 "overall_score": overall_score,
                 "health_status": health_status,
-                "breakdown": {
-                    "notification_score": notification_score,
-                    "trading_score": trading_score,
-                    "weights": {"notifications": notification_weight, "trading": trading_weight},
-                },
-                "recommendations": self._generate_health_recommendations(
-                    overall_score, notification_score, trading_score
-                ),
+                "breakdown": {"notification_score": overall_score},
+                "recommendations": self._generate_health_recommendations(overall_score),
             }
 
         except Exception as e:
             self._logger.exception("Failed to calculate system health score:")
-            return {"overall_score": 0.0, "health_status": "unknown", "error": str(e)}
+            return {"overall_score": None, "health_status": "unknown", "error": str(e)}
 
-    def _generate_health_recommendations(
-        self, overall_score: float, notification_score: float, trading_score: float
-    ) -> List[str]:
+    def _generate_health_recommendations(self, notification_score: float) -> List[str]:
         """
         Generate health improvement recommendations.
 
         Args:
-            overall_score: Overall system health score
             notification_score: Notification system score
-            trading_score: Trading system score
 
         Returns:
             List of recommendations
         """
-        recommendations = []
-
         if notification_score < 0.6:
-            recommendations.append("Investigate notification delivery issues")
-            recommendations.append("Check channel health and configuration")
-
-        if trading_score < 0.6:
-            recommendations.append("Review trading strategy performance")
-            recommendations.append("Check risk management settings")
-
-        if overall_score < 0.5:
-            recommendations.append("Consider system maintenance window")
-            recommendations.append("Review overall system configuration")
-
-        if not recommendations:
-            recommendations.append("System is performing well")
-
-        return recommendations
+            return ["Investigate notification delivery issues", "Check channel health and configuration"]
+        return ["Notification delivery is performing well"]
 
     def get_available_analytics(self) -> Dict[str, Any]:
         """

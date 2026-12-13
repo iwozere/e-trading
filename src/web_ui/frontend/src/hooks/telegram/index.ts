@@ -76,7 +76,6 @@ export {
   useTelegramStatsWithRefresh,
   useRealtimeTelegramStats,
   useTelegramDashboardStats,
-  useTelegramStatsComparison,
   useTelegramStatsExport,
   type TelegramCombinedStats,
   type TelegramStatsUpdate,

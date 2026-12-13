@@ -61,14 +61,14 @@ describe('Login Component', () => {
       render(<Login />);
       
       expect(screen.getByText(/trading system login/i)).toBeInTheDocument();
-      expect(screen.getByText(/demo credentials/i)).toBeInTheDocument();
+      expect(screen.queryByText(/demo credentials/i)).not.toBeInTheDocument();
     });
 
     it('should render login form in a card layout', () => {
       render(<Login />);
       
       // Check for the form element by its class or container
-      const card = screen.getByText(/demo credentials/i).closest('.MuiCard-root');
+      const card = screen.getByText(/trading system login/i).parentElement?.querySelector('.MuiCard-root');
       expect(card).toBeInTheDocument();
     });
   });

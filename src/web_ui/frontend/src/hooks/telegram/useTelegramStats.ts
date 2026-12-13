@@ -277,42 +277,6 @@ export const useTelegramDashboardStats = () => {
   };
 };
 
-/**
- * Hook for statistics comparison over time
- */
-export const useTelegramStatsComparison = (timeRange: '24h' | '7d' | '30d' = '24h') => {
-  const currentStats = useTelegramCombinedStats();
-  
-  // This would typically fetch historical data from the backend
-  // For now, we'll simulate comparison data
-  const comparison = React.useMemo(() => {
-    if (!currentStats.data) {
-      return {
-        userGrowth: 0,
-        alertGrowth: 0,
-        scheduleGrowth: 0,
-        commandGrowth: 0,
-      };
-    }
-
-    // Simulate growth percentages (in a real implementation, 
-    // this would compare with historical data)
-    return {
-      userGrowth: Math.random() * 20 - 10, // -10% to +10%
-      alertGrowth: Math.random() * 30 - 15, // -15% to +15%
-      scheduleGrowth: Math.random() * 25 - 12.5, // -12.5% to +12.5%
-      commandGrowth: Math.random() * 40 - 20, // -20% to +20%
-    };
-  }, [currentStats.data, timeRange]);
-
-  return {
-    ...comparison,
-    isLoading: currentStats.isLoading,
-    isError: currentStats.isError,
-    error: currentStats.error,
-  };
-};
-
 // ============================================================================
 // Statistics Export Hooks
 // ============================================================================

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 if TYPE_CHECKING:
     from src.trading.strategy_manager import StrategyManager as _StrategyManagerT
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPBearer
@@ -118,6 +118,7 @@ from src.api.services.webui_app_service import webui_app_service
 from src.api.signal_ledger_routes import router as signal_ledger_router
 from src.api.telegram_routes import router as telegram_router
 from src.data.db.models.model_users import User
+from src.data.db.services.trading_service import trading_service
 
 # Global strategy manager and service instances
 strategy_manager: "_StrategyManagerT | None" = None
@@ -322,6 +323,17 @@ async def get_unified_dashboard_data(days: int = 30, current_user: User = Depend
         raise HTTPException(status_code=500, detail="Failed to get unified dashboard data")
 
 
+@app.get("/api/analytics/pnl")
+def get_realized_pnl(days: int = Query(30, ge=1, le=365), current_user: User = Depends(get_current_user)):
+    """Get realized bot PnL per UTC day. Admins see every bot, other users only their own."""
+    try:
+        user_id = None if current_user.role == "admin" else current_user.id
+        return {"days": days, "daily": trading_service.get_daily_realized_pnl(days=days, user_id=user_id)}
+    except Exception:
+        _logger.exception("Error getting realized PnL:")
+        raise HTTPException(status_code=500, detail="Failed to get realized PnL")
+
+
 @app.get("/api/analytics/correlation")
 async def get_correlation_analysis(
     notification_metric: str = "success_rate",
@@ -488,6 +500,22 @@ def get_strategy(strategy_id: str, current_user: User = Depends(get_current_user
     except Exception:
         _logger.exception("Error getting strategy %s:", strategy_id)
         raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@app.get("/api/strategies/{strategy_id}/config", response_model=Dict[str, Any])
+def get_strategy_config(strategy_id: str, current_user: User = Depends(require_trader_or_admin)):
+    """Get the full configuration of a strategy, for editing."""
+    try:
+        config = strategy_service.get_strategy_config(strategy_id)  # type: ignore
+    except StrategyOperationError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception:
+        _logger.exception("Error getting strategy configuration %s:", strategy_id)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+    if config is None:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+    return config
 
 
 @app.put("/api/strategies/{strategy_id}", response_model=Dict[str, str])

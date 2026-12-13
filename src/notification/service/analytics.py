@@ -522,8 +522,9 @@ class NotificationAnalytics:
                     ),
                     "by_response_time": sorted(
                         [
-                            (ch, data["statistics"].get("avg_response_time_ms", float("inf")))
+                            (ch, data["statistics"]["avg_response_time_ms"])
                             for ch, data in channel_comparisons.items()
+                            if data["statistics"]["avg_response_time_ms"] is not None
                         ],
                         key=lambda x: x[1],
                     ),
@@ -610,12 +611,18 @@ class NotificationAnalytics:
 
     def _get_channel_response_breakdown(self, repo, cutoff_date: datetime) -> Dict[str, Dict[str, Any]]:
         """Get response time breakdown by channel."""
-        # This would query and group response times by channel
-        # For now, return mock data
-        return {
-            "telegram": {"count": 50, "average_ms": 1200.0, "median_ms": 1100.0, "min_ms": 800, "max_ms": 2000},
-            "email": {"count": 30, "average_ms": 2500.0, "median_ms": 2400.0, "min_ms": 1800, "max_ms": 3200},
-        }
+        breakdown = {}
+        for channel in self._get_active_channels(repo, cutoff_date):
+            times = sorted(self._get_response_time_data(repo, channel, cutoff_date))
+            if times:
+                breakdown[channel] = {
+                    "count": len(times),
+                    "average_ms": sum(times) / len(times),
+                    "median_ms": times[len(times) // 2],
+                    "min_ms": times[0],
+                    "max_ms": times[-1],
+                }
+        return breakdown
 
     def _get_time_series_data(
         self, repo, granularity: TimeGranularity, cutoff_date: datetime, channel: Optional[str]
@@ -669,28 +676,19 @@ class NotificationAnalytics:
     def _get_metric_time_series(
         self, repo, metric: str, cutoff_date: datetime, channel: Optional[str]
     ) -> List[TimeSeriesPoint]:
-        """Get time series data for a specific metric."""
-        # This would query metric data over time
-        # For now, return mock data
-        time_series = []
-        current_date = cutoff_date
-        end_date = datetime.now(UTC)
-
-        while current_date < end_date:
-            if metric == "success_rate":
-                value = 0.8 + (hash(current_date.isoformat()) % 20) / 100
-            elif metric == "response_time":
-                value = 1000 + (hash(current_date.isoformat()) % 1000)
-            else:  # message_count
-                value = 10 + (hash(current_date.isoformat()) % 20)
-
-            time_series.append(
-                TimeSeriesPoint(timestamp=current_date, value=value, metadata={"channel": channel} if channel else {})
+        """Get the daily values of a metric; days without data are left out."""
+        fields = {"success_rate": "success_rate", "response_time": "avg_response_time_ms"}
+        field = fields.get(metric, "total_attempts")
+        rows = repo.delivery_status.get_time_series_data(cutoff_date=cutoff_date, granularity="daily", channel=channel)
+        return [
+            TimeSeriesPoint(
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+                value=float(row[field]),
+                metadata={"channel": channel} if channel else {},
             )
-
-            current_date += timedelta(days=1)
-
-        return time_series
+            for row in rows
+            if row[field] is not None
+        ]
 
     def _calculate_trend(self, values: List[float]) -> Dict[str, Any]:
         """Calculate trend direction and strength."""
@@ -738,14 +736,14 @@ class NotificationAnalytics:
 
     def _get_channel_statistics(self, repo, channel: str, cutoff_date: datetime) -> Dict[str, Any]:
         """Get statistics for a specific channel."""
-        # This would query channel-specific statistics
-        # For now, return mock data
+        rates = repo.delivery_status.get_channel_delivery_rates(cutoff_date=cutoff_date, channel=channel)
+        stats = rates.get(channel, {})
         return {
-            "total_messages": 50,
-            "successful_deliveries": 45,
-            "failed_deliveries": 5,
-            "success_rate": 0.9,
-            "avg_response_time_ms": 1200.0,
+            "total_messages": stats.get("total_attempts", 0),
+            "successful_deliveries": stats.get("successful_attempts", 0),
+            "failed_deliveries": stats.get("failed_attempts", 0),
+            "success_rate": stats.get("success_rate", 0.0),
+            "avg_response_time_ms": stats.get("avg_response_time_ms"),
         }
 
     def _calculate_performance_score(
@@ -761,7 +759,9 @@ class NotificationAnalytics:
         success_rate = stats.get("success_rate", 0)
 
         # Response time score (inverse, normalized)
-        avg_response_time = stats.get("avg_response_time_ms", 5000)
+        avg_response_time = stats.get("avg_response_time_ms")
+        if avg_response_time is None:
+            avg_response_time = 5000
         response_time_score = max(0, 1 - (avg_response_time / 5000))  # Normalize to 5s max
 
         # Trend score

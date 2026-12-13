@@ -16,7 +16,7 @@ Core functionality:
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Dict, List, Tuple
 
 from src.data.db.services.base_service import BaseDBService, handle_db_error, with_uow
@@ -257,6 +257,36 @@ class TradingService(BaseDBService):
             "net_pnl": float(agg.net_pnl or 0),
             "n_trades": int(agg.n_trades or 0),
         }
+
+    @with_uow
+    @handle_db_error
+    def get_daily_realized_pnl(self, days: int = 30, user_id: int | None = None) -> List[Dict[str, Any]]:
+        """
+        Get realized net PnL per UTC day, with live and paper trades kept apart.
+
+        Args:
+            days: Number of days to return, today included
+            user_id: Only this user's bots; None for all bots
+
+        Returns:
+            One row per day, oldest first, with ``date``, ``live``, ``paper``,
+            ``live_trades`` and ``paper_trades``; days without trades are zero
+        """
+        first_day = datetime.now(UTC).date() - timedelta(days=days - 1)
+        rows: Dict[str, Dict[str, Any]] = {}
+        for offset in range(days):
+            day = (first_day + timedelta(days=offset)).isoformat()
+            rows[day] = {"date": day, "live": 0.0, "paper": 0.0, "live_trades": 0, "paper_trades": 0}
+
+        cutoff = datetime(first_day.year, first_day.month, first_day.day)
+        for trade in self.repos.trades.closed_since(cutoff, user_id):
+            row = rows.get(trade.exit_time.date().isoformat())  # type: ignore[union-attr]
+            if row is None:
+                continue
+            kind = "live" if trade.trade_type == "live" else "paper"
+            row[kind] += float(trade.net_pnl or 0)
+            row[f"{kind}_trades"] += 1
+        return list(rows.values())
 
     @with_uow
     @handle_db_error

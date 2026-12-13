@@ -241,18 +241,6 @@ const Login: React.FC = () => {
                     Forgot password? Reset via Telegram / Email
                   </Link>
                 </Box>
-                
-                <Box sx={{ mt: 3, p: 2, bgcolor: 'background.default', borderRadius: 1, border: '1px solid rgba(255, 255, 255, 0.04)' }}>
-                  <Typography variant="body2" color="textSecondary" align="center">
-                    <strong>Demo Credentials:</strong>
-                  </Typography>
-                  <Typography variant="body2" color="textSecondary" align="center">
-                    Username: admin | Password: admin
-                  </Typography>
-                  <Typography variant="body2" color="textSecondary" align="center">
-                    Username: trader | Password: trader
-                  </Typography>
-                </Box>
               </Box>
             )}
 

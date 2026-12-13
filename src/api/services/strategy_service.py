@@ -235,8 +235,9 @@ class StrategyManagementService:
             if instance.status == "running":
                 _logger.warning("Updating configuration of running strategy: %s", strategy_id)
 
-            # Update configuration
-            instance.config = validated_config
+            # Update configuration; keep sections the API model doesn't know (e.g. overrides)
+            instance.config = {**instance.config, **validated_config}
+            instance.name = validated_config["name"]
 
             _logger.info("Strategy updated successfully: %s", strategy_id)
 
@@ -441,6 +442,22 @@ class StrategyManagementService:
         except Exception:
             _logger.exception("Failed to get strategy status %s:", strategy_id)
             return None
+
+    def get_strategy_config(self, strategy_id: str) -> Dict[str, Any] | None:
+        """
+        Get the full configuration of a specific strategy.
+
+        Args:
+            strategy_id: Strategy identifier
+
+        Returns:
+            Dict: Strategy configuration or None if not found
+
+        Raises:
+            StrategyOperationError: If the strategy manager is not available
+        """
+        instance = self._get_manager().strategy_instances.get(strategy_id)
+        return dict(instance.config) if instance is not None else None
 
     def get_all_strategies_status(self) -> List[Dict[str, Any]]:
         """

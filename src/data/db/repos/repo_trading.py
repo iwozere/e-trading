@@ -101,6 +101,22 @@ class TradesRepo:
             q = q.where(Trade.bot_id == bot_id)
         return self.s.execute(q).one()
 
+    def closed_since(self, cutoff: datetime, user_id: int | None = None) -> Sequence[Trade]:
+        """
+        Get trades closed at or after a cutoff, oldest first.
+
+        Args:
+            cutoff: Naive UTC timestamp (``exit_time`` is stored without a time zone)
+            user_id: Only trades of this user's bots; None for all bots
+
+        Returns:
+            Closed trades with a known net PnL
+        """
+        q = select(Trade).where(Trade.status == "closed", Trade.exit_time >= cutoff, Trade.net_pnl.isnot(None))
+        if user_id is not None:
+            q = q.join(BotInstance, BotInstance.id == Trade.bot_id).where(BotInstance.user_id == user_id)
+        return list(self.s.execute(q.order_by(Trade.exit_time)).scalars())
+
 
 class PositionsRepo:
     def __init__(self, s: Session) -> None:

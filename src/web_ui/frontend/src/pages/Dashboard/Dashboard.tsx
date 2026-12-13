@@ -6,13 +6,11 @@ import {
   CardContent,
   Typography,
   Chip,
-  LinearProgress,
   IconButton,
   Button,
   useTheme,
   Divider,
   Paper,
-  MenuItem,
   Skeleton,
 } from '@mui/material';
 import {
@@ -20,16 +18,15 @@ import {
   Stop,
   Refresh,
   TrendingUp,
-  TrendingDown,
   Speed,
   Memory,
   Thermostat,
-  ArrowUpward,
 } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
 import { 
-  AreaChart, 
-  Area, 
+  LineChart, 
+  Line, 
+  Legend, 
   XAxis, 
   YAxis, 
   CartesianGrid, 
@@ -39,7 +36,7 @@ import {
 import { motion } from 'framer-motion';
 
 // API functions
-import { getStrategies, getSystemStatus } from '../../api/tradingApi';
+import { getRealizedPnl, getStrategies, getSystemStatus } from '../../api/tradingApi';
 
 // Types
 interface StrategyStatus {
@@ -98,8 +95,7 @@ const MetricCard: React.FC<{
   subtitle: string; 
   icon: React.ReactNode; 
   color?: string;
-  trend?: string;
-}> = ({ title, value, subtitle, icon, color = 'primary.main', trend }) => (
+}> = ({ title, value, subtitle, icon, color = 'primary.main' }) => (
   <motion.div variants={itemVariants}>
     <Card sx={{ height: '100%', position: 'relative', overflow: 'hidden' }}>
       <Box sx={{ 
@@ -121,12 +117,6 @@ const MetricCard: React.FC<{
           <Typography variant="h3" sx={{ fontWeight: 800, color }}>
             {value}
           </Typography>
-          {trend && (
-            <Box sx={{ display: 'flex', alignItems: 'center', color: 'success.main', fontSize: '0.875rem', fontWeight: 600 }}>
-              <ArrowUpward sx={{ fontSize: '1rem', mr: 0.25 }} />
-              {trend}
-            </Box>
-          )}
         </Box>
         <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 500 }}>
           {subtitle}
@@ -136,39 +126,39 @@ const MetricCard: React.FC<{
   </motion.div>
 );
 
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <Paper 
-        elevation={10} 
-        sx={{ 
-          p: 2, 
-          bgcolor: 'rgba(26, 29, 58, 0.9)', 
-          backdropFilter: 'blur(10px)',
-          border: '1px solid rgba(255,255,255,0.1)',
-          borderRadius: 2
-        }}
-      >
-        <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="overline">
-          Time: {label}
-        </Typography>
-        <Typography variant="h6" sx={{ color: 'primary.main', fontWeight: 800 }}>
-          PnL: ${payload[0].value.toFixed(2)}
-        </Typography>
-      </Paper>
-    );
-  }
-  return null;
+// Live and paper results are never added up, so each keeps its own colour
+const LIVE_COLOR = '#00a3c7';
+const PAPER_COLOR = '#b45cf0';
+
+const formatMoney = (value: number): string => {
+  const amount = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  return `${sign}$${amount}`;
+};
+
+const PnlTooltip = ({ active, payload, label }: any) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <Paper elevation={10} sx={{ p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+      <Typography sx={{ color: 'text.secondary' }} variant="caption">{label}</Typography>
+      {payload.map((entry: any) => (
+        <Box key={entry.name} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: entry.color }} />
+          <Typography variant="body2">{entry.name}: <strong>{formatMoney(entry.value)}</strong></Typography>
+        </Box>
+      ))}
+    </Paper>
+  );
 };
 
 const Dashboard: React.FC = () => {
   const theme = useTheme();
-  const isConnected = true;
 
   // Fetch strategies
   const {
     data: strategies = [],
     isLoading: strategiesLoading,
+    isError: strategiesFailed,
     refetch: refetchStrategies,
   } = useQuery<StrategyStatus[]>({
     queryKey: ['strategies'],
@@ -180,6 +170,7 @@ const Dashboard: React.FC = () => {
   const {
     data: systemStatus,
     isLoading: systemLoading,
+    isError: systemFailed,
     refetch: refetchSystem,
   } = useQuery<SystemStatus>({
     queryKey: ['system-status'],
@@ -190,15 +181,26 @@ const Dashboard: React.FC = () => {
   const runningStrategies = strategies.filter(s => s.status === 'running').length;
   const errorStrategies = strategies.filter(s => s.status === 'error').length;
 
-  const performanceData = [
-    { time: '00:00', pnl: 0 },
-    { time: '04:00', pnl: 150 },
-    { time: '08:00', pnl: 280 },
-    { time: '12:00', pnl: 320 },
-    { time: '16:00', pnl: 450 },
-    { time: '20:00', pnl: 380 },
-    { time: '24:00', pnl: 520 },
-  ];
+  const isConnected = !strategiesFailed && !systemFailed;
+
+  // Fetch realized results of closed bot trades
+  const { data: pnl, isError: pnlFailed, refetch: refetchPnl } = useQuery({
+    queryKey: ['realized-pnl', 30],
+    queryFn: () => getRealizedPnl(30),
+    refetchInterval: 60000,
+  });
+
+  const today = pnl?.daily[pnl.daily.length - 1];
+  const hasTrades = pnl?.daily.some((day) => day.live_trades + day.paper_trades > 0) ?? false;
+  const performanceData = React.useMemo(() => {
+    let live = 0;
+    let paper = 0;
+    return (pnl?.daily ?? []).map((day) => {
+      live += day.live;
+      paper += day.paper;
+      return { date: day.date.slice(5), live, paper };
+    });
+  }, [pnl]);
 
   const formatUptime = (seconds: number): string => {
     const hours = Math.floor(seconds / 3600);
@@ -270,7 +272,7 @@ const Dashboard: React.FC = () => {
               '& .MuiChip-label': { px: 2 }
             }}
           />
-          <IconButton onClick={() => { refetchStrategies(); refetchSystem(); }} sx={{ border: '1px solid rgba(255,255,255,0.1)' }}>
+          <IconButton onClick={() => { refetchStrategies(); refetchSystem(); refetchPnl(); }} sx={{ border: '1px solid rgba(255,255,255,0.1)' }}>
             <Refresh />
           </IconButton>
         </Box>
@@ -289,18 +291,17 @@ const Dashboard: React.FC = () => {
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
-            title="Portfolio Balance" 
-            value="+$520" 
-            subtitle="Net profit/loss today" 
+            title="Live P&L Today" 
+            value={today ? formatMoney(today.live) : '—'} 
+            subtitle={today ? `Closed trades (UTC) · Paper ${formatMoney(today.paper)}` : 'Not available'} 
             icon={<TrendingUp />}
-            color="success.main"
-            trend="2.6%"
+            color={!today || today.live === 0 ? 'text.primary' : today.live > 0 ? 'success.main' : 'error.main'}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="System Pulse" 
-            value={systemStatus?.status?.toUpperCase() || 'UP'} 
+            value={systemStatus?.status?.toUpperCase() || 'UNKNOWN'} 
             subtitle={`Uptime: ${systemStatus ? formatUptime(systemStatus.uptime_seconds) : 'N/A'}`} 
             icon={<Speed />}
             color="secondary.main"
@@ -322,42 +323,40 @@ const Dashboard: React.FC = () => {
             <Card sx={{ p: 2 }}>
               <CardContent>
                 <Typography variant="h6" gutterBottom sx={{ mb: 3 }}>
-                  Aggregate Performance
+                  Realized P&amp;L, Last 30 Days
                 </Typography>
                 <Box sx={{ height: 350, width: '100%' }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={performanceData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="colorPnl" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={theme.palette.primary.main} stopOpacity={0.3}/>
-                          <stop offset="95%" stopColor={theme.palette.primary.main} stopOpacity={0}/>
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                      <XAxis 
-                        dataKey="time" 
-                        axisLine={false} 
-                        tickLine={false} 
-                        tick={{ fill: theme.palette.text.secondary, fontSize: 12 }} 
-                        dy={10}
-                      />
-                      <YAxis 
-                        axisLine={false} 
-                        tickLine={false} 
-                        tick={{ fill: theme.palette.text.secondary, fontSize: 12 }}
-                      />
-                      <Tooltip content={<CustomTooltip />} />
-                      <Area 
-                        type="monotone" 
-                        dataKey="pnl" 
-                        stroke={theme.palette.primary.main} 
-                        strokeWidth={3}
-                        fillOpacity={1} 
-                        fill="url(#colorPnl)" 
-                        animationDuration={2000}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  {hasTrades ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={performanceData} margin={{ top: 10, right: 30, left: 10, bottom: 0 }}>
+                        <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.05)" />
+                        <XAxis 
+                          dataKey="date" 
+                          axisLine={false} 
+                          tickLine={false} 
+                          minTickGap={30}
+                          tick={{ fill: theme.palette.text.secondary, fontSize: 12 }} 
+                          dy={10}
+                        />
+                        <YAxis 
+                          axisLine={false} 
+                          tickLine={false} 
+                          tickFormatter={(value) => `$${Number(value).toLocaleString('en-US')}`}
+                          tick={{ fill: theme.palette.text.secondary, fontSize: 12 }}
+                        />
+                        <Tooltip content={<PnlTooltip />} />
+                        <Legend formatter={(name) => <span style={{ color: theme.palette.text.secondary }}>{name}</span>} />
+                        <Line type="linear" dataKey="live" name="Live" stroke={LIVE_COLOR} strokeWidth={2} dot={false} />
+                        <Line type="linear" dataKey="paper" name="Paper" stroke={PAPER_COLOR} strokeWidth={2} strokeDasharray="6 4" dot={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <Typography sx={{ color: 'text.secondary' }}>
+                        {pnlFailed ? 'The P&L could not be loaded.' : pnl ? 'No bot trades were closed in the last 30 days.' : 'Loading…'}
+                      </Typography>
+                    </Box>
+                  )}
                 </Box>
               </CardContent>
             </Card>

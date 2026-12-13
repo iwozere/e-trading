@@ -5,24 +5,19 @@ import {
   Card, 
   CardContent,
   Grid,
-  CircularProgress,
   Alert,
-  Divider,
   FormControl,
   InputLabel,
   Select,
   MenuItem,
   useTheme,
-  IconButton,
   Skeleton,
 } from '@mui/material';
 import { 
-  BarChart as BarChartIcon,
   Timeline as TimelineIcon,
   CheckCircleOutlined as CheckIcon,
   NotificationsActive as AlertIcon,
   TrendingUp,
-  Refresh,
 } from '@mui/icons-material';
 import { 
   BarChart, 
@@ -32,8 +27,9 @@ import {
   CartesianGrid, 
   Tooltip, 
   ResponsiveContainer,
-  AreaChart,
-  Area, 
+  LineChart,
+  Line,
+  Legend,
 } from 'recharts';
 import { motion } from 'framer-motion';
 import { useAnalyticsDashboard } from '../../hooks/system/useSystemHealth';
@@ -90,6 +86,9 @@ const MetricCard: React.FC<{
   </motion.div>
 );
 
+const DELIVERED_COLOR = '#00a3c7';
+const UNDELIVERED_COLOR = '#e5484d';
+
 const Analytics: React.FC = () => {
   const [days, setDays] = useState<number>(30);
   const theme = useTheme();
@@ -119,18 +118,33 @@ const Analytics: React.FC = () => {
     );
   }
 
-  const notifStats = data?.notifications || {};
-  const sysStats = data?.trading || {};
+  const notifications = data?.notifications;
+  const stats = notifications?.delivery_rates?.overall_statistics;
+  const failed = Boolean(error) || (Boolean(data) && !stats);
+  const total: number = stats?.total_messages ?? 0;
+  const averageMs: number | null = stats?.average_response_time_ms ?? null;
 
-  const trendData = [
-    { name: 'Mon', sent: 45, success: 42 },
-    { name: 'Tue', sent: 52, success: 48 },
-    { name: 'Wed', sent: 38, success: 38 },
-    { name: 'Thu', sent: 65, success: 60 },
-    { name: 'Fri', sent: 48, success: 44 },
-    { name: 'Sat', sent: 20, success: 20 },
-    { name: 'Sun', sent: 15, success: 15 },
-  ];
+  // The API leaves out days without messages; show them as gaps in the bars, not as missing dates
+  const byDay = new Map<string, { message_count: number; success_count: number }>(
+    (notifications?.daily?.time_series ?? []).map((point: any) => [String(point.timestamp).slice(0, 10), point])
+  );
+  const trendData = Array.from({ length: days }, (_, index) => {
+    const date = new Date(Date.now() - (days - 1 - index) * 86_400_000).toISOString().slice(0, 10);
+    const sent = byDay.get(date)?.message_count ?? 0;
+    const delivered = byDay.get(date)?.success_count ?? 0;
+    return {
+      name: date.slice(5),
+      delivered,
+      undelivered: sent - delivered,
+      rate: sent > 0 ? Math.round((delivered / sent) * 1000) / 10 : null,
+    };
+  });
+
+  const tooltipStyle = {
+    backgroundColor: theme.palette.background.paper,
+    border: `1px solid ${theme.palette.divider}`,
+    borderRadius: '8px',
+  };
 
   return (
     <Box 
@@ -143,10 +157,10 @@ const Analytics: React.FC = () => {
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', mb: 4 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 800, mb: 1, fontFamily: 'Outfit' }}>
-            Performance Analytics
+            Notification Analytics
           </Typography>
           <Typography sx={{ color: 'text.secondary' }} variant="body1">
-            Deep dive into system reliability and notification metrics
+            How many notifications were sent, and how reliably they arrived
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
@@ -166,9 +180,9 @@ const Analytics: React.FC = () => {
         </Box>
       </Box>
       
-      {error && (
+      {failed && (
         <Alert severity="error" sx={{ mb: 4, borderRadius: 2 }}>
-          Analytical endpoints currently unreachable. Showing cached/system data.
+          The notification statistics couldn&apos;t be loaded.
         </Alert>
       )}
 
@@ -176,36 +190,36 @@ const Analytics: React.FC = () => {
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Total Notifications" 
-            value={notifStats.total_sent || 0} 
+            value={stats ? total.toLocaleString('en-US') : '—'} 
             icon={<AlertIcon />} 
-            subtitle={`Broadcasted in ${days}d`}
+            subtitle={`Deliveries in ${days} days, all channels`}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Dispatch Success" 
-            value={`${(notifStats.success_rate || 98.4).toFixed(1)}%`} 
+            value={total > 0 ? `${(stats.success_rate * 100).toFixed(1)}%` : '—'} 
             icon={<CheckIcon />} 
             color="success.main"
-            subtitle="Delivery reliability"
+            subtitle="Share of messages delivered"
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
-            title="System Events" 
-            value={sysStats.total_events || 1242} 
+            title="Failed Deliveries" 
+            value={stats ? (stats.failed_deliveries ?? 0).toLocaleString('en-US') : '—'} 
             icon={<TimelineIcon />} 
             color="secondary.main"
-            subtitle="Logged interactions"
+            subtitle="Gave up after retries"
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
-            title="Avg. Latency" 
-            value="142ms"
+            title="Avg. Delivery Time" 
+            value={averageMs === null ? '—' : averageMs < 1000 ? `${Math.round(averageMs)} ms` : `${(averageMs / 1000).toFixed(1)} s`}
             icon={<TrendingUp />} 
             color="primary.light"
-            subtitle="API response time"
+            subtitle="Delivered messages only"
           />
         </Grid>
 
@@ -214,7 +228,7 @@ const Analytics: React.FC = () => {
             <Card sx={{ p: 2 }}>
               <CardContent>
                 <Typography variant="h6" gutterBottom sx={{ mb: 4 }}>
-                  Notification Velocity
+                  Notifications per Day (UTC)
                 </Typography>
                 <Box sx={{ height: 400 }}>
                   <ResponsiveContainer width="100%" height="100%">
@@ -224,35 +238,20 @@ const Analytics: React.FC = () => {
                         dataKey="name" 
                         axisLine={false} 
                         tickLine={false} 
+                        minTickGap={30}
                         tick={{ fill: theme.palette.text.secondary }} 
                         dy={10}
                       />
                       <YAxis 
                         axisLine={false} 
                         tickLine={false} 
+                        allowDecimals={false}
                         tick={{ fill: theme.palette.text.secondary }} 
                       />
-                      <Tooltip 
-                        cursor={{ fill: 'rgba(255,255,255,0.05)' }}
-                        contentStyle={{ 
-                          backgroundColor: 'rgba(26, 29, 58, 0.9)', 
-                          border: '1px solid rgba(255,255,255,0.1)',
-                          borderRadius: '8px',
-                          backdropFilter: 'blur(10px)'
-                        }}
-                      />
-                      <Bar 
-                        dataKey="sent" 
-                        fill={theme.palette.primary.main} 
-                        radius={[4, 4, 0, 0]} 
-                        barSize={30}
-                      />
-                      <Bar 
-                        dataKey="success" 
-                        fill={theme.palette.success.main} 
-                        radius={[4, 4, 0, 0]} 
-                        barSize={30}
-                      />
+                      <Tooltip cursor={{ fill: 'rgba(255,255,255,0.05)' }} contentStyle={tooltipStyle} itemStyle={{ color: theme.palette.text.primary }} />
+                      <Legend formatter={(name) => <span style={{ color: theme.palette.text.secondary }}>{name}</span>} />
+                      <Bar dataKey="delivered" name="Delivered" stackId="day" fill={DELIVERED_COLOR} stroke={theme.palette.background.paper} maxBarSize={24} />
+                      <Bar dataKey="undelivered" name="Not delivered" stackId="day" fill={UNDELIVERED_COLOR} stroke={theme.palette.background.paper} maxBarSize={24} />
                     </BarChart>
                   </ResponsiveContainer>
                 </Box>
@@ -266,30 +265,21 @@ const Analytics: React.FC = () => {
             <Card sx={{ height: '100%', p: 2 }}>
               <CardContent>
                 <Typography variant="h6" gutterBottom sx={{ mb: 4 }}>
-                  System Efficiency
+                  Delivery Success per Day
                 </Typography>
                 <Box sx={{ height: 300 }}>
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={trendData}>
-                      <defs>
-                        <linearGradient id="colorEff" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={theme.palette.secondary.main} stopOpacity={0.3}/>
-                          <stop offset="95%" stopColor={theme.palette.secondary.main} stopOpacity={0}/>
-                        </linearGradient>
-                      </defs>
-                      <Area 
-                        type="monotone" 
-                        dataKey="success" 
-                        stroke={theme.palette.secondary.main} 
-                        fillOpacity={1} 
-                        fill="url(#colorEff)" 
-                        strokeWidth={3}
-                      />
-                    </AreaChart>
+                    <LineChart data={trendData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.05)" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} minTickGap={30} tick={{ fill: theme.palette.text.secondary }} dy={10} />
+                      <YAxis domain={[0, 100]} unit="%" width={50} axisLine={false} tickLine={false} tick={{ fill: theme.palette.text.secondary }} />
+                      <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: theme.palette.text.primary }} formatter={(value) => [`${value}%`, 'Delivered']} />
+                      <Line type="linear" dataKey="rate" stroke={DELIVERED_COLOR} strokeWidth={2} dot={{ r: 4, fill: DELIVERED_COLOR, strokeWidth: 0 }} />
+                    </LineChart>
                   </ResponsiveContainer>
                 </Box>
                 <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2, textAlign: 'center' }}>
-                  Relative system uptime vs notification load balance.
+                  Days without notifications are left blank.
                 </Typography>
               </CardContent>
             </Card>

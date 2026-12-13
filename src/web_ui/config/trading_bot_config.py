@@ -233,7 +233,7 @@ ENTRY_MIXIN_PARAMETERS = {
             description="Kijun-sen (base line) period",
         ),
     ],
-    "BBVolumeSupertrendEntryMixin": [
+    "BBVolumeSuperTrendEntryMixin": [
         ParameterDefinition(
             name="e_bb_period",
             type=ParameterType.NUMBER,

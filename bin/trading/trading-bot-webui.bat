@@ -223,10 +223,6 @@ echo   Backend API: http://localhost:%BACKEND_PORT%
 echo   Frontend UI: http://localhost:%FRONTEND_PORT%
 echo   API Docs: http://localhost:%BACKEND_PORT%/docs
 echo.
-echo Default Login:
-echo   Username: admin ^| Password: admin
-echo   Username: trader ^| Password: trader
-echo.
 echo Note: To stop servers, press Ctrl+C in each window.
 echo ------------------------------------------------
 echo.

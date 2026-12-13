@@ -19,7 +19,6 @@ import {
   AccordionDetails,
   Alert,
   Chip,
-  Divider,
 } from '@mui/material';
 import {
   ExpandMore,
@@ -28,13 +27,16 @@ import {
   Warning,
 } from '@mui/icons-material';
 import { useForm, Controller } from 'react-hook-form';
+import type { FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 
 // API functions
-import { createStrategy, updateStrategy, getStrategy, getStrategyTemplates } from '../../api/tradingApi';
+import { createStrategy, updateStrategy, getMixins, getStrategyConfig, getStrategyTemplates } from '../../api/tradingApi';
+import type { MixinOption, StrategyConfig } from '../../api/tradingApi';
+import { describeErrors, toFormValues, toStrategyConfig } from './strategyFormValues';
 
 // Validation schema
 const strategySchema = z.object({
@@ -45,7 +47,7 @@ const strategySchema = z.object({
   broker: z.object({
     type: z.enum(['binance', 'ibkr', 'mock']),
     trading_mode: z.enum(['paper', 'live']),
-    name: z.string().min(1, 'Broker name is required'),
+    name: z.string().optional(),
     cash: z.number().min(0, 'Cash must be positive'),
     paper_trading_config: z.object({
       mode: z.enum(['basic', 'realistic', 'advanced']),
@@ -93,22 +95,83 @@ const strategySchema = z.object({
   }),
 });
 
-type StrategyFormData = z.infer<typeof strategySchema>;
+export type StrategyFormData = z.infer<typeof strategySchema>;
 
-// Entry/Exit Logic Options
-const entryLogicOptions = [
-  { value: 'RSIBBVolumeEntryMixin', label: 'RSI + Bollinger Bands + Volume' },
-  { value: 'RSIOrBBEntryMixin', label: 'RSI or Bollinger Bands' },
-  { value: 'MACDEntryMixin', label: 'MACD Entry' },
-  { value: 'SimpleEntryMixin', label: 'Simple Entry' },
-];
+// Mixins the form can offer before (or without) the list from the server
+const DEFAULT_ENTRY = 'RSIBBVolumeEntryMixin';
+const DEFAULT_EXIT = 'ATRExitMixin';
 
-const exitLogicOptions = [
-  { value: 'ATRExitMixin', label: 'ATR-based Exit' },
-  { value: 'RSIBBExitMixin', label: 'RSI + Bollinger Bands Exit' },
-  { value: 'SimpleExitMixin', label: 'Simple Exit' },
-  { value: 'TrailingStopExitMixin', label: 'Trailing Stop Exit' },
-];
+/** Options for a select; a saved mixin the server doesn't know stays visible, marked as such. */
+const withCurrent = (options: MixinOption[] | undefined, current: string): MixinOption[] => {
+  if (options?.some((option) => option.value === current)) return options;
+  const label = options ? `${current} (not available)` : current;
+  return [...(options ?? []), { value: current, label, parameters: [] }];
+};
+
+const DEFAULT_VALUES: StrategyFormData = {
+  id: '',
+  name: '',
+  symbol: '',
+  enabled: true,
+  broker: {
+    type: 'binance',
+    trading_mode: 'paper',
+    name: '',
+    cash: 10000,
+    paper_trading_config: {
+      mode: 'realistic',
+      initial_balance: 10000,
+      commission_rate: 0.001,
+      slippage_model: 'linear',
+      base_slippage: 0.0005,
+      latency_simulation: true,
+      min_latency_ms: 20,
+      max_latency_ms: 100,
+      market_impact_enabled: true,
+      realistic_fills: true,
+      partial_fill_probability: 0.1,
+      reject_probability: 0.02,
+    },
+  },
+  strategy: {
+    type: 'CustomStrategy',
+    parameters: {
+      entry_logic: {
+        name: DEFAULT_ENTRY,
+        params: {
+          e_rsi_period: 14,
+          e_rsi_oversold: 30,
+          e_bb_period: 20,
+          e_bb_dev: 2.0,
+          e_vol_ma_period: 20,
+          e_min_volume_ratio: 1.1,
+        },
+      },
+      exit_logic: {
+        name: DEFAULT_EXIT,
+        params: {
+          x_atr_period: 14,
+          x_sl_multiplier: 1.5,
+        },
+      },
+      position_size: 0.1,
+    },
+  },
+  risk_management: {
+    max_position_size: 1000,
+    stop_loss_pct: 3.0,
+    take_profit_pct: 6.0,
+    max_daily_loss: 200,
+    max_daily_trades: 5,
+  },
+  notifications: {
+    position_opened: true,
+    position_closed: true,
+    email_enabled: false,
+    telegram_enabled: true,
+    error_notifications: true,
+  },
+};
 
 const StrategyForm: React.FC = () => {
   const navigate = useNavigate();
@@ -129,66 +192,7 @@ const StrategyForm: React.FC = () => {
     formState: { errors, isSubmitting },
   } = useForm<StrategyFormData>({
     resolver: zodResolver(strategySchema),
-    defaultValues: {
-      enabled: true,
-      broker: {
-        type: 'binance',
-        trading_mode: 'paper',
-        cash: 10000,
-        paper_trading_config: {
-          mode: 'realistic',
-          initial_balance: 10000,
-          commission_rate: 0.001,
-          slippage_model: 'linear',
-          base_slippage: 0.0005,
-          latency_simulation: true,
-          min_latency_ms: 20,
-          max_latency_ms: 100,
-          market_impact_enabled: true,
-          realistic_fills: true,
-          partial_fill_probability: 0.1,
-          reject_probability: 0.02,
-        },
-      },
-      strategy: {
-        type: 'CustomStrategy',
-        parameters: {
-          entry_logic: {
-            name: 'RSIBBVolumeEntryMixin',
-            params: {
-              e_rsi_period: 14,
-              e_rsi_oversold: 30,
-              e_bb_period: 20,
-              e_bb_dev: 2.0,
-              e_vol_ma_period: 20,
-              e_min_volume_ratio: 1.1,
-            },
-          },
-          exit_logic: {
-            name: 'ATRExitMixin',
-            params: {
-              x_atr_period: 14,
-              x_sl_multiplier: 1.5,
-            },
-          },
-          position_size: 0.1,
-        },
-      },
-      risk_management: {
-        max_position_size: 1000,
-        stop_loss_pct: 3.0,
-        take_profit_pct: 6.0,
-        max_daily_loss: 200,
-        max_daily_trades: 5,
-      },
-      notifications: {
-        position_opened: true,
-        position_closed: true,
-        email_enabled: false,
-        telegram_enabled: true,
-        error_notifications: true,
-      },
-    },
+    defaultValues: DEFAULT_VALUES,
   });
 
   // Watch trading mode for live trading warning
@@ -198,15 +202,16 @@ const StrategyForm: React.FC = () => {
   }, [tradingMode]);
 
   // Fetch existing strategy for editing
-  const { data: existingStrategy } = useQuery({
-    queryKey: ['strategy', id],
-    queryFn: () => getStrategy(id!),
+  const { data: existingStrategy, isError: loadFailed } = useQuery({
+    queryKey: ['strategy-config', id],
+    queryFn: () => getStrategyConfig(id!),
     enabled: isEditing,
+    refetchOnWindowFocus: false, // a refetch would overwrite unsaved edits
   });
 
   useEffect(() => {
     if (existingStrategy) {
-      reset(existingStrategy as any);
+      reset(toFormValues(existingStrategy, DEFAULT_VALUES));
     }
   }, [existingStrategy, reset]);
 
@@ -215,6 +220,23 @@ const StrategyForm: React.FC = () => {
     queryKey: ['strategy-templates'],
     queryFn: getStrategyTemplates,
   });
+
+  // Fetch the entry/exit mixins the trading engine supports
+  const { data: mixins } = useQuery({
+    queryKey: ['strategy-mixins'],
+    queryFn: getMixins,
+    staleTime: Infinity,
+  });
+
+  // Parameters belong to one mixin, so a new mixin starts from its own defaults
+  const selectMixin = (logic: 'entry_logic' | 'exit_logic', name: string) => {
+    const options = logic === 'entry_logic' ? mixins?.entry_mixins : mixins?.exit_mixins;
+    const parameters = options?.find((option) => option.value === name)?.parameters ?? [];
+    setValue(`strategy.parameters.${logic}`, {
+      name,
+      params: Object.fromEntries(parameters.map((parameter) => [parameter.name, parameter.default])),
+    }, { shouldDirty: true });
+  };
 
   // Create/Update mutations
   const createMutation = useMutation({
@@ -230,11 +252,12 @@ const StrategyForm: React.FC = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: StrategyFormData }) =>
+    mutationFn: ({ id, data }: { id: string; data: StrategyConfig }) =>
       updateStrategy(id, data),
     onSuccess: () => {
       toast.success('Strategy updated successfully');
       queryClient.invalidateQueries({ queryKey: ['strategies'] });
+      queryClient.removeQueries({ queryKey: ['strategy-config', id] });
       navigate('/strategies');
     },
     onError: (error: any) => {
@@ -244,12 +267,20 @@ const StrategyForm: React.FC = () => {
 
   // Handle form submission
   const onSubmit = (data: StrategyFormData) => {
+    const config = toStrategyConfig(data, existingStrategy);
     if (isEditing) {
-      updateMutation.mutate({ id: id!, data });
+      updateMutation.mutate({ id: id!, data: config });
     } else {
-      createMutation.mutate(data);
+      createMutation.mutate(config);
     }
   };
+
+  // Some fields sit in collapsed sections, so name every problem in a message as well
+  const onInvalid = (invalid: FieldErrors<StrategyFormData>) => {
+    toast.error(`Not saved. ${describeErrors(invalid).join('. ')}`);
+  };
+
+  const isSaving = isSubmitting || createMutation.isPending || updateMutation.isPending;
 
   // Handle template selection
   const handleTemplateSelect = (templateKey: string) => {
@@ -289,13 +320,19 @@ const StrategyForm: React.FC = () => {
           <Button
             variant="contained"
             startIcon={<Save />}
-            onClick={handleSubmit(onSubmit)}
-            disabled={isSubmitting}
+            onClick={handleSubmit(onSubmit, onInvalid)}
+            disabled={isSaving || (isEditing && !existingStrategy)}
           >
-            {isSubmitting ? 'Saving...' : 'Save Strategy'}
+            {isSaving ? 'Saving...' : 'Save Strategy'}
           </Button>
         </Box>
       </Box>
+
+      {loadFailed && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          This strategy&apos;s configuration couldn&apos;t be loaded, so it can&apos;t be edited right now.
+        </Alert>
+      )}
 
       {/* Live Trading Warning */}
       {showLiveWarning && (
@@ -310,7 +347,7 @@ const StrategyForm: React.FC = () => {
         </Alert>
       )}
 
-      <form onSubmit={handleSubmit(onSubmit)}>
+      <form onSubmit={handleSubmit(onSubmit, onInvalid)}>
         <Grid container spacing={3}>
           {/* Basic Information */}
           <Grid size={12}>
@@ -459,6 +496,21 @@ const StrategyForm: React.FC = () => {
                   
                   <Grid size={{ xs: 12, md: 4 }}>
                     <Controller
+                      name="broker.name"
+                      control={control}
+                      render={({ field }) => (
+                        <TextField
+                          {...field}
+                          label="Broker Name"
+                          fullWidth
+                          helperText="Optional. Left empty, it is named after the strategy."
+                        />
+                      )}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, md: 4 }}>
+                    <Controller
                       name="broker.cash"
                       control={control}
                       render={({ field }) => (
@@ -492,8 +544,12 @@ const StrategyForm: React.FC = () => {
                       render={({ field }) => (
                         <FormControl fullWidth>
                           <InputLabel>Entry Logic</InputLabel>
-                          <Select {...field} label="Entry Logic">
-                            {entryLogicOptions.map((option) => (
+                          <Select
+                            {...field}
+                            label="Entry Logic"
+                            onChange={(e) => selectMixin('entry_logic', e.target.value)}
+                          >
+                            {withCurrent(mixins?.entry_mixins, field.value).map((option) => (
                               <MenuItem key={option.value} value={option.value}>
                                 {option.label}
                               </MenuItem>
@@ -511,8 +567,12 @@ const StrategyForm: React.FC = () => {
                       render={({ field }) => (
                         <FormControl fullWidth>
                           <InputLabel>Exit Logic</InputLabel>
-                          <Select {...field} label="Exit Logic">
-                            {exitLogicOptions.map((option) => (
+                          <Select
+                            {...field}
+                            label="Exit Logic"
+                            onChange={(e) => selectMixin('exit_logic', e.target.value)}
+                          >
+                            {withCurrent(mixins?.exit_mixins, field.value).map((option) => (
                               <MenuItem key={option.value} value={option.value}>
                                 {option.label}
                               </MenuItem>

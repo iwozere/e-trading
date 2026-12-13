@@ -534,8 +534,8 @@ with db.uow() as r:
     for u in users: print(f'ID: {u.id}, Email: {u.email}, Role: {u.role}')
 "
 
-# Try logging in with default credentials:
-# admin/admin, trader/trader, viewer/viewer
+# There are no default passwords. Accounts without a password can't sign in:
+# set one with "Forgot password" on the login page (sent by Telegram or email).
 ```
 
 ### Service Troubleshooting

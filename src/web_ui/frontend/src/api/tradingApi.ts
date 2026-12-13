@@ -125,6 +125,11 @@ export const getStrategy = async (id: string): Promise<StrategyConfig> => {
   return response.data;
 };
 
+export const getStrategyConfig = async (id: string): Promise<StrategyConfig> => {
+  const response = await api.get(`/api/strategies/${id}/config`);
+  return response.data;
+};
+
 export const createStrategy = async (strategy: StrategyConfig) => {
   const response = await api.post('/api/strategies', strategy);
   return response.data;
@@ -178,6 +183,35 @@ export const getStrategyTemplates = async () => {
 
 export const validateConfiguration = async (config: any) => {
   const response = await api.post('/api/config/validate', config);
+  return response.data;
+};
+
+export interface MixinParameter {
+  name: string;
+  default: unknown;
+}
+
+export interface MixinOption {
+  value: string;
+  label: string;
+  parameters: MixinParameter[];
+}
+
+export const getMixins = async (): Promise<{ entry_mixins: MixinOption[]; exit_mixins: MixinOption[] }> => {
+  const response = await api.get('/api/trading/config/mixins');
+  return response.data;
+};
+
+export interface DailyPnl {
+  date: string;
+  live: number;
+  paper: number;
+  live_trades: number;
+  paper_trades: number;
+}
+
+export const getRealizedPnl = async (days = 30): Promise<{ days: number; daily: DailyPnl[] }> => {
+  const response = await api.get(`/api/analytics/pnl?days=${days}`);
   return response.data;
 };
 
