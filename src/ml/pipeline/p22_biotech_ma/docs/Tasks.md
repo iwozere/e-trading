@@ -1248,6 +1248,11 @@ use in the code/config; this section exists so they're all in one place to walk 
   the one-time cold-start pass (no prior partition exists yet, so day 1 still fetches every study's
   history); `max_instances=1` on the schedule means this can't overlap the next day's fire. Revisit
   shrinking the timeout once a non-cold-start run's real duration is observed.
+- ~~**P22 ClinicalTrials Ingest timed out every weekday 2026-12-07..11**~~ — **fixed 2026-12-13**: a scheduler
+  shutdown on 2026-12-04 killed the run after 13 companies. The "already known" baseline was the single most
+  recent partition, so the next run re-fetched ~10k unchanged histories, hit the 21600s timeout and left another
+  partial partition, and so on. The baseline now merges the last 30 days (`raw_zone.iter_partitions_before`; on the
+  real 12-11 data 306 fetches instead of 10,055), and a company's studies land only after its histories.
 - **CT.gov `fields` param requires fully-qualified paths**, not the bare names spec §2.2 lists —
   fixed in `config.CLINICALTRIALS_FIELDS`; see `docs/implementation-plan.md` §4.1.
 - **openFDA `sponsor_name` search is case-sensitive** — fixed by uppercasing the search term in

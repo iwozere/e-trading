@@ -28,9 +28,9 @@ import gzip
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from src.notification.logger import setup_logger
 
@@ -229,6 +229,38 @@ def read_partition_before(source: str, before_date: date, *, root: Path | None =
         "Loaded %d payloads from %s snapshot before %s (%s)", len(payloads), source, before_date.isoformat(), latest_dir.name
     )
     return payloads
+
+
+def iter_partitions_before(source: str, before_date: date, *, lookback_days: int, root: Path | None = None) -> Iterator[Any]:
+    """
+    Yield every payload landed under `source` in the `lookback_days` days
+    before `before_date`, oldest partition first.
+
+    Unlike `read_partition_before`, this doesn't trust a single partition to
+    be complete: an interrupted run leaves a partial one, and a caller that
+    builds a "latest known" map from these payloads (later ones overwrite
+    earlier ones) still sees what the older, complete partitions hold. Lazy,
+    because many partitions together may not fit in memory.
+
+    Args:
+        source: Data source name.
+        before_date: Only partitions strictly earlier than this date count.
+        lookback_days: How many calendar days back to read.
+        root: Raw-zone root (see `write`).
+
+    Yields:
+        Payloads, whatever shape `write()` was called with.
+    """
+    zone_root = root if root is not None else DEFAULT_RAW_ZONE_ROOT
+    source_dir = zone_root / source
+    if not source_dir.is_dir():
+        return
+    first = (before_date - timedelta(days=lookback_days)).isoformat()
+    date_dirs = sorted(d for d in source_dir.iterdir() if d.is_dir() and first <= d.name < before_date.isoformat())
+    _logger.info("Reading %d %s snapshots from %s up to %s", len(date_dirs), source, first, before_date.isoformat())
+    for date_dir in date_dirs:
+        for payload_file in date_dir.glob("*.json.gz"):
+            yield read(payload_file)
 
 
 def read_latest_partition_with_manifest(source: str, *, root: Path | None = None) -> "list[tuple[Any, dict[str, Any]]]":

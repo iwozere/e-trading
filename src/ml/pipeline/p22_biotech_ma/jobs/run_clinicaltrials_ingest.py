@@ -30,18 +30,23 @@ from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
 
+# How far back to look for a study's last recorded update. One partition isn't enough: an interrupted run leaves a
+# partial one, and using only that made every later run re-fetch ~10k unchanged histories and time out (2026-12-07..11).
+_BASELINE_LOOKBACK_DAYS = 30
+
 
 def _load_last_known_updates(before_date: date, *, root: Path | None = None) -> Dict[str, str]:
     """
-    Build an `{nct_id: lastUpdatePostDate}` map from the most recent
-    `clinicaltrials_studies` partition landed strictly before `before_date`
-    (i.e. the previous time this job ran, not today's in-progress partition).
+    Build an `{nct_id: lastUpdatePostDate}` map from the
+    `clinicaltrials_studies` partitions landed in the `_BASELINE_LOOKBACK_DAYS`
+    days before `before_date` (so not today's in-progress partition). The
+    newest partition holding a study wins.
 
     Used to skip the expensive history re-fetch (spec §2.2's rate-limited
     internal endpoint, see `clinicaltrials_client.py`) for any study whose
     `lastUpdatePostDate` hasn't moved since we last recorded its history —
     both cheaper and more correct for a daily "what changed" job. Returns an
-    empty map on the very first run (no prior partition), which is a correct
+    empty map on the very first run (no prior partitions), which is a correct
     "treat every study as new" fallback, not an error.
 
     Args:
@@ -49,7 +54,9 @@ def _load_last_known_updates(before_date: date, *, root: Path | None = None) -> 
         root: Override the raw-zone root (used by tests).
     """
     last_known: Dict[str, str] = {}
-    for payload in raw_zone.read_partition_before("clinicaltrials_studies", before_date, root=root):
+    for payload in raw_zone.iter_partitions_before(
+        "clinicaltrials_studies", before_date, lookback_days=_BASELINE_LOOKBACK_DAYS, root=root
+    ):
         if not isinstance(payload, list):
             continue
         for study in payload:
@@ -78,7 +85,7 @@ def run() -> dict:
     history_skipped_unchanged = 0
 
     last_known_updates = _load_last_known_updates(today)
-    _logger.info("Loaded %d known NCT-ID last-update dates from the prior partition", len(last_known_updates))
+    _logger.info("Loaded %d known NCT-ID last-update dates from the last %d days", len(last_known_updates), _BASELINE_LOOKBACK_DAYS)
 
     with ClinicalTrialsClient() as client:
         for row in universe:
@@ -88,10 +95,6 @@ def run() -> dict:
                 continue
 
             studies = client.fetch_studies_for_sponsor(ctgov_query_name(name))
-            if studies:
-                raw_zone.write(source="clinicaltrials_studies", entity=cik or name, as_of_date=today, payload=studies)
-                studies_landed += len(studies)
-
             for study in studies:
                 nct_id = study.get("protocolSection", {}).get("identificationModule", {}).get("nctId")
                 if not nct_id:
@@ -112,6 +115,12 @@ def run() -> dict:
                     raw_zone.write(
                         source="clinicaltrials_history", entity=nct_id, as_of_date=today, payload=history
                     )
+
+            # Landed after the histories: these studies are the next run's "already known" baseline, so a run killed
+            # halfway through a company must not mark its unfetched histories as known.
+            if studies:
+                raw_zone.write(source="clinicaltrials_studies", entity=cik or name, as_of_date=today, payload=studies)
+                studies_landed += len(studies)
         failures = list(client.failures)
 
     summary = {

@@ -129,3 +129,15 @@ def test_read_partition_before_no_prior_partition_returns_empty(tmp_path):
 
 def test_default_root_omitted_falls_back_to_data_cache_dir():
     assert raw_zone.DEFAULT_RAW_ZONE_ROOT.name == "raw"
+
+
+def test_iter_partitions_before_yields_oldest_first_within_lookback(tmp_path):
+    for day, name in ((1, "too-old"), (20, "older"), (25, "newer"), (28, "today")):
+        raw_zone.write(source="test_source", entity="E1", as_of_date=date(2024, 3, day), payload=[name], root=tmp_path)
+
+    payloads = list(raw_zone.iter_partitions_before("test_source", date(2024, 3, 28), lookback_days=10, root=tmp_path))
+    assert payloads == [["older"], ["newer"]]
+
+
+def test_iter_partitions_before_missing_source_yields_nothing(tmp_path):
+    assert list(raw_zone.iter_partitions_before("no_such_source", date(2024, 3, 1), lookback_days=10, root=tmp_path)) == []

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from src.data.pipeline import raw_zone as _raw_zone
 from src.data.pipeline.raw_zone import RawZoneWriteResult  # re-exported for existing imports
@@ -30,6 +30,7 @@ __all__ = [
     "read",
     "read_latest_partition",
     "read_partition_before",
+    "iter_partitions_before",
     "read_latest_partition_with_manifest",
 ]
 
@@ -64,6 +65,13 @@ def read_latest_partition(source: str, *, root: Path | None = None) -> list[Any]
 def read_partition_before(source: str, before_date: date, *, root: Path | None = None) -> list[Any]:
     """See `src.data.pipeline.raw_zone.read_partition_before`. Defaults `root` to P22's `RAW_ZONE_ROOT`."""
     return _raw_zone.read_partition_before(source, before_date, root=root if root is not None else RAW_ZONE_ROOT)
+
+
+def iter_partitions_before(source: str, before_date: date, *, lookback_days: int, root: Path | None = None) -> Iterator[Any]:
+    """See `src.data.pipeline.raw_zone.iter_partitions_before`. Defaults `root` to P22's `RAW_ZONE_ROOT`."""
+    return _raw_zone.iter_partitions_before(
+        source, before_date, lookback_days=lookback_days, root=root if root is not None else RAW_ZONE_ROOT
+    )
 
 
 def read_latest_partition_with_manifest(source: str, *, root: Path | None = None) -> "list[tuple[Any, dict[str, Any]]]":
