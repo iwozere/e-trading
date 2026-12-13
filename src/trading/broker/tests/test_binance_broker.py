@@ -479,8 +479,15 @@ class TestBinanceIntegration:
         config = create_binance_config_template("paper")
         config["notifications"]["email_enabled"] = False
         config["notifications"]["telegram_enabled"] = False
+        # The template rejects 2% of orders and part-fills 15% at random, which failed this test about 1 run in 7.
+        config["paper_trading_config"]["reject_probability"] = 0.0
+        config["paper_trading_config"]["partial_fill_probability"] = 0.0
 
-        with patch("src.trading.broker.binance_broker.Client") as mock_client:
+        # No real market-data stream: live prices would overwrite the cached ones below.
+        with (
+            patch("src.trading.broker.binance_broker.Client") as mock_client,
+            patch.object(BinanceBroker, "_start_websocket_connection", AsyncMock()),
+        ):
             mock_client.return_value.get_account.return_value = {"accountType": "SPOT"}
             mock_client.return_value.get_exchange_info.return_value = {
                 "symbols": [
