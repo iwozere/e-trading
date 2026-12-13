@@ -190,7 +190,7 @@ This installs:
 | Path | Purpose |
 |------|---------|
 | `/usr/bin/vector` | The binary |
-| `/etc/vector/vector.toml` | Main config file |
+| `/etc/vector/vector.toml` | Package default config — not used here, see Part 4 |
 | `/lib/systemd/system/vector.service` | Systemd unit (pre-created) |
 | `/var/lib/vector/` | Internal state (throttle windows, etc.) |
 
@@ -216,9 +216,23 @@ sudo usermod -a -G docker vector
 
 ### Step 2 — Write the config file
 
-The production config is `bin/monitoring/vector.toml` in this repository; make changes there and
-copy it to `/etc/vector/vector.toml`. The listing below is a shorter version that explains the
-pipeline; it leaves out the level parsing and the per-source noise filters.
+The production config is `bin/monitoring/vector.toml` in this repository. The Pi's unit
+(`/etc/systemd/system/vector.service`) reads it in place and takes `INTERNAL_API_TOKEN` from `.env`:
+
+```ini
+EnvironmentFile=/opt/apps/e-trading/config/donotshare/.env
+ExecStart=/usr/bin/vector --config /opt/apps/e-trading/bin/monitoring/vector.toml
+```
+
+So a config change needs only a `git pull`, a check and a restart; nothing is copied to `/etc/vector`:
+
+```bash
+INTERNAL_API_TOKEN=x vector validate --no-environment /opt/apps/e-trading/bin/monitoring/vector.toml
+sudo systemctl restart vector
+```
+
+The listing below is a shorter version that explains the pipeline; it leaves out the level
+parsing and the per-source noise filters.
 
 Known harmless messages that need no Vector change can also be dropped by the endpoint: see
 `_KNOWN_HARMLESS_RE` in `src/api/internal_routes.py`.
@@ -404,7 +418,7 @@ Only **one** row should appear in `msg_messages` — the second is suppressed by
 
 ### Adjust the cooldown window
 
-Edit `/etc/vector/vector.toml`, find `window_secs` under `[transforms.cooldown]`, then:
+Edit `bin/monitoring/vector.toml`, find `window_secs` under `[transforms.cooldown]`, then:
 
 ```bash
 sudo systemctl restart vector
@@ -412,7 +426,7 @@ sudo systemctl restart vector
 
 ### Restrict to specific services or containers
 
-In `/etc/vector/vector.toml`:
+In `bin/monitoring/vector.toml`:
 
 ```toml
 [sources.journald]
