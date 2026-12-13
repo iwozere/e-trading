@@ -5,7 +5,7 @@ import json
 import re
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from src.api.config import settings
 from src.data.db.services.notification_service import NotificationService
@@ -34,6 +34,11 @@ _LOW_LEVEL_LINE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[,.\d]*
 # Zero-count summaries such as "0 error(s)", "0 errors", "0 exceptions".
 _ZERO_COUNT_RE = re.compile(r"(?i)\b0\s+(errors?|error\(s\)|exceptions?|exception\(s\)|fatals?)")
 
+# Harmless lines that contain an error keyword. Keep each pattern specific to one known message.
+#   - syslogin_perform_logout: sshd could not write the utmp logout record when an SSH session
+#     closed; the session itself ended normally.
+_KNOWN_HARMLESS_RE = re.compile(r"syslogin_perform_logout: logout\(\) returned an error")
+
 
 def _is_noise(text: str) -> bool:
     """
@@ -41,6 +46,7 @@ def _is_noise(text: str) -> bool:
 
     Vector keeps any line containing "error" etc., so INFO progress lines such as
     "... 37 request(s), 364 phrase(s) stored, 0 error(s)" were raised as alerts.
+    Known harmless messages (_KNOWN_HARMLESS_RE) are dropped as well.
 
     Args:
         text: Alert text as sent by Vector (may carry a "[type/source] " prefix).
@@ -49,7 +55,7 @@ def _is_noise(text: str) -> bool:
         True if the line should be dropped instead of alerted on.
     """
     line = _SOURCE_PREFIX_RE.sub("", text.splitlines()[0] if text else "", count=1)
-    if _LOW_LEVEL_LINE_RE.match(line):
+    if _LOW_LEVEL_LINE_RE.match(line) or _KNOWN_HARMLESS_RE.search(line):
         return True
     return not _ERROR_KEYWORD_RE.search(_ZERO_COUNT_RE.sub("", line))
 
@@ -69,32 +75,83 @@ class LogAlertRequest(BaseModel):
     source: str
 
 
-@router.post("/log-alert", include_in_schema=False)
-async def receive_log_alert(request: Request) -> dict:
-    """Receive a log error alert from Vector. Restricted to localhost + shared secret."""
-    _check_internal_access(request)
+def _parse_alerts(raw: bytes) -> list[LogAlertRequest]:
+    """
+    Parse a Vector HTTP sink request body into alerts.
 
-    raw = await request.body()
+    Accepts a JSON array, a single JSON object, or newline-delimited JSON objects, so no
+    event is lost whatever framing and batch size the sink uses. Invalid events are skipped
+    with a warning as long as the request holds at least one valid event.
+
+    Args:
+        raw: Request body.
+
+    Returns:
+        The valid alerts, in the order they were sent. Empty only for an empty array.
+
+    Raises:
+        HTTPException: 422 if the body is not JSON or holds no valid event.
+    """
     try:
-        data = json.loads(raw.decode())
-    except json.JSONDecodeError as e:
+        text = raw.decode()
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            data = [json.loads(line) for line in text.splitlines() if line.strip()]
+            if not data:
+                raise
+    except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
         raise HTTPException(status_code=422, detail=f"Invalid JSON: {e}") from e
 
-    # Vector HTTP sink sends a JSON array by default; NDJSON framing sends a single object.
-    if isinstance(data, list):
-        if not data:
-            return {"ok": True}
-        payload = data[0]
-    else:
-        payload = data
+    events = data if isinstance(data, list) else [data]
+    alerts: list[LogAlertRequest] = []
+    last_error: ValidationError | None = None
+    for event in events:
+        try:
+            alerts.append(LogAlertRequest.model_validate(event))
+        except ValidationError as e:
+            last_error = e
+            _logger.warning("Skipped invalid log alert event: %s", e)
 
-    try:
-        alert = LogAlertRequest(**payload)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
+    if last_error is not None and not alerts:
+        raise HTTPException(status_code=422, detail=str(last_error)) from last_error
+    return alerts
 
-    if _is_noise(alert.text):
-        _logger.debug("Dropped non-error log alert: source=%s", alert.source)
+
+def _build_subject(alert: LogAlertRequest) -> str:
+    """
+    Build a subject showing the source and the start of the error line.
+
+    alert.text comes from Vector as "[systemd/service] ERROR: ..."; that leading tag is
+    stripped so it isn't shown twice alongside our own "[Monitoring/source]".
+
+    Args:
+        alert: The alert to describe.
+
+    Returns:
+        Subject line for the notification.
+    """
+    first_line = alert.text.splitlines()[0] if alert.text else alert.source
+    first_line = _SOURCE_PREFIX_RE.sub("", first_line, count=1)
+    return f"[Monitoring/{alert.source}] {first_line[:120]}"
+
+
+@router.post("/log-alert", include_in_schema=False)
+async def receive_log_alert(request: Request) -> dict:
+    """Receive log error alerts from Vector. Restricted to localhost + shared secret."""
+    _check_internal_access(request)
+
+    received = _parse_alerts(await request.body())
+    if not received:
+        return {"ok": True}
+
+    alerts = []
+    for alert in received:
+        if _is_noise(alert.text):
+            _logger.debug("Dropped non-error log alert: source=%s", alert.source)
+        else:
+            alerts.append(alert)
+    if not alerts:
         return {"ok": True, "dropped": "noise"}
 
     # Only admins with a linked Telegram identity can receive this — channels is
@@ -103,27 +160,21 @@ async def receive_log_alert(request: Request) -> dict:
     admin_ids = telegram_service.get_admin_user_ids()
 
     if not admin_ids:
-        _logger.warning("No Telegram-linked admin users found — log alert not delivered: %s", alert.source)
+        _logger.warning("No Telegram-linked admin users found — %d log alert(s) not delivered: %s", len(alerts), alerts[0].source)
         return {"ok": True, "warning": "no admin users found"}
 
-    # Build a subject that shows the source and the first meaningful part of the error line.
-    # alert.text format from Vector: "[systemd/service] ERROR: ..." — strip that leading
-    # "[type/source]" tag so it isn't shown twice alongside our own "[Monitoring/source]".
-    first_line = alert.text.splitlines()[0] if alert.text else alert.source
-    first_line = _SOURCE_PREFIX_RE.sub("", first_line, count=1)
-    subject = f"[Monitoring/{alert.source}] {first_line[:120]}"
-
     svc = NotificationService()
-    for admin_id in admin_ids:
-        svc.create_message(
-            {
-                "message_type": "system_alert",
-                "channels": ["telegram"],
-                "recipient_id": admin_id,
-                "content": {"title": subject, "message": alert.text, "source": alert.source},
-                "priority": "HIGH",
-            }
-        )
-
-    _logger.info("Log alert queued for %d admin(s): source=%s", len(admin_ids), alert.source)
+    for alert in alerts:
+        subject = _build_subject(alert)
+        for admin_id in admin_ids:
+            svc.create_message(
+                {
+                    "message_type": "system_alert",
+                    "channels": ["telegram"],
+                    "recipient_id": admin_id,
+                    "content": {"title": subject, "message": alert.text, "source": alert.source},
+                    "priority": "HIGH",
+                }
+            )
+        _logger.info("Log alert queued for %d admin(s): source=%s", len(admin_ids), alert.source)
     return {"ok": True}

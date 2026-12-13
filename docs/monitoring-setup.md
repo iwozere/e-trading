@@ -216,7 +216,12 @@ sudo usermod -a -G docker vector
 
 ### Step 2 — Write the config file
 
-Replace the contents of `/etc/vector/vector.toml`:
+The production config is `bin/monitoring/vector.toml` in this repository; make changes there and
+copy it to `/etc/vector/vector.toml`. The listing below is a shorter version that explains the
+pipeline; it leaves out the level parsing and the per-source noise filters.
+
+Known harmless messages that need no Vector change can also be dropped by the endpoint: see
+`_KNOWN_HARMLESS_RE` in `src/api/internal_routes.py`.
 
 ```toml
 # ─── Sources ───────────────────────────────────────────────────────────────────

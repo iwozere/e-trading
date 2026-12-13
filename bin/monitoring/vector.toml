@@ -18,7 +18,19 @@ source = '''
     .source_name = string(.container_name) ?? "unknown"
   } else {
     .source_type = "systemd"
-    .source_name = string(._SYSTEMD_UNIT) ?? string(.SYSLOG_IDENTIFIER) ?? "unknown"
+    unit = string(._SYSTEMD_UNIT) ?? ""
+    ident = string(.SYSLOG_IDENTIFIER) ?? ""
+    # A login scope ("session-126.scope") does not name the program that logged the line,
+    # so show the program too: "sshd-session (session-126.scope)".
+    if ends_with(unit, ".scope") && ident != "" {
+      .source_name = ident + " (" + unit + ")"
+    } else if unit != "" {
+      .source_name = unit
+    } else if ident != "" {
+      .source_name = ident
+    } else {
+      .source_name = "unknown"
+    }
   }
   .message = string(.MESSAGE) ?? string!(.message)
   . = {

@@ -6,17 +6,18 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 from src.api.internal_routes import receive_log_alert
 
 
-def _make_request(body: dict, host: str = "127.0.0.1") -> MagicMock:
+def _make_request(body: dict | list | bytes, host: str = "127.0.0.1") -> MagicMock:
     """Build a duck-typed Request stand-in — the handler only touches
-    request.client.host, request.headers, and request.body()."""
+    request.client.host, request.headers, and request.body(). Bytes are sent as they are."""
     request = MagicMock()
     request.client.host = host
     request.headers = {}
-    request.body = AsyncMock(return_value=json.dumps(body).encode())
+    request.body = AsyncMock(return_value=body if isinstance(body, bytes) else json.dumps(body).encode())
     return request
 
 
@@ -104,11 +105,12 @@ async def test_log_alert_subject_does_not_duplicate_source_prefix():
         "37 request(s), 364 phrase(s) stored, 0 error(s)",
         "[systemd/foo.service] 2026-11-27 01:09:23,982 DEBUG foo: retrying after error",
         "[systemd/foo.service] batch done, 0 errors, 0 exceptions",
+        "[systemd/session-126.scope] syslogin_perform_logout: logout() returned an error",
     ],
 )
 @pytest.mark.asyncio
 async def test_log_alert_drops_non_error_lines(text: str):
-    """Regression: INFO/DEBUG lines and "0 error(s)" summaries must not raise alerts (see monitoring.txt)."""
+    """Regression: INFO/DEBUG lines, "0 error(s)" summaries and known harmless messages must not raise alerts."""
     request = _make_request({"text": text, "source": "nightly.service"})
 
     with (
@@ -129,6 +131,7 @@ async def test_log_alert_drops_non_error_lines(text: str):
         "[systemd/foo.service] 2026-11-27 01:09:23,982 ERROR foo: boom",
         "[systemd/foo.service] 2026-11-27 01:09:23,982 WARNING foo: 3 error(s), 0 exceptions",
         "[systemd/foo.service] Traceback (most recent call last):",
+        "[systemd/session-126.scope] error: Failed password for root from 203.0.113.1",
     ],
 )
 @pytest.mark.asyncio
@@ -156,3 +159,51 @@ async def test_log_alert_rejects_non_localhost():
         await receive_log_alert(request)
 
     assert getattr(exc_info.value, "status_code", None) == 403
+
+
+_EVENT_A = {"text": "[systemd/a.service] ERROR: a", "source": "a.service"}
+_EVENT_B = {"text": "[systemd/b.service] ERROR: b", "source": "b.service"}
+_EVENT_NOISE = {"text": "[systemd/c.service] done, 0 errors", "source": "c.service"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [_EVENT_A, _EVENT_B],
+        [_EVENT_A, _EVENT_NOISE, _EVENT_B],
+        [_EVENT_NOISE, {"unexpected": 1}, _EVENT_A, _EVENT_B],
+        f"{json.dumps(_EVENT_A)}\n{json.dumps(_EVENT_B)}\n".encode(),
+    ],
+    ids=["array", "array-with-noise", "array-with-invalid-event", "newline-delimited"],
+)
+@pytest.mark.asyncio
+async def test_log_alert_queues_every_event_in_a_batch(body: list | bytes):
+    """Regression: only the first event of a batched request was handled, the others were lost."""
+    with (
+        patch("src.api.internal_routes.settings.internal_api_token", ""),
+        patch("src.api.internal_routes.telegram_service") as mock_telegram_service,
+        patch("src.api.internal_routes.NotificationService") as mock_notification_service,
+    ):
+        mock_telegram_service.get_admin_user_ids.return_value = ["111"]
+        result = await receive_log_alert(_make_request(body))
+
+    assert result == {"ok": True}
+    calls = mock_notification_service.return_value.create_message.call_args_list
+    assert [c[0][0]["content"]["source"] for c in calls] == ["a.service", "b.service"]
+
+
+@pytest.mark.parametrize("body", [b"", b"not json", b"\xff", {"unexpected": 1}, [1]])
+@pytest.mark.asyncio
+async def test_log_alert_rejects_invalid_body(body: dict | list | bytes):
+    """A body without a single valid event is a 422, not a silent success."""
+    with patch("src.api.internal_routes.settings.internal_api_token", ""), pytest.raises(HTTPException) as exc_info:
+        await receive_log_alert(_make_request(body))
+
+    assert exc_info.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_log_alert_accepts_empty_array():
+    """An empty batch is fine and queues nothing."""
+    with patch("src.api.internal_routes.settings.internal_api_token", ""):
+        assert await receive_log_alert(_make_request([])) == {"ok": True}
