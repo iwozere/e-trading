@@ -7,16 +7,21 @@ for watchlist tickers and generates a diff via LLM.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List
 
+import requests
+
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.config.http_contact import contact_user_agent
 from src.data.db.services.kestrel_service import KestrelService as _KestrelService
+from src.data.downloader.edgar_downloader import EdgarDownloader
 from src.ml.pipeline.p20_kestrel.config import SONNET_MODEL
 
 _kestrel = _KestrelService()
@@ -57,79 +62,45 @@ def _fetch_recent_10k_texts(ticker: str) -> List[Dict[str, Any]]:
     """
     Fetch the two most recent 10-K or 10-Q text bodies for a ticker via EDGAR submissions.
 
+    Args:
+        ticker: Ticker symbol.
+
     Returns:
-        List of dicts with keys: form_type, filed_date, text.
+        List of dicts with keys: form_type, filed_date, text. Fewer than two when the ticker has no CIK or not
+        enough such filings on EDGAR.
+
+    Raises:
+        OSError: A download failed (``requests.RequestException`` is an ``OSError``).
     """
-    import requests
-
-    from src.data.downloader.edgar_downloader import EdgarDownloader
-
     downloader = EdgarDownloader()
+
+    # Map ticker → CIK via the company tickers JSON
+    ticker_upper = ticker.upper()
+    companies = downloader.load_company_tickers().values()
+    cik = next((str(c["cik_str"]) for c in companies if str(c.get("ticker", "")).upper() == ticker_upper), None)
+    if not cik:
+        _logger.debug("CIK not found for %s", ticker)
+        return []
+
+    # Get recent filings from submissions
+    subs_path = downloader.download_submissions(cik)
+    if subs_path is None:
+        raise OSError(f"EDGAR submissions download failed for {ticker} (CIK {cik})")
+
+    with open(subs_path, encoding="utf-8") as f:
+        recent = json.load(f).get("filings", {}).get("recent", {})
+
     filings: List[Dict[str, Any]] = []
-
-    try:
-        # Map ticker → CIK via the company tickers JSON
-        tickers_path = downloader.download_company_tickers()
-        import json
-
-        with open(tickers_path, encoding="utf-8") as f:
-            cik_map = json.load(f)
-
-        cik: str | None = None
-        ticker_upper = ticker.upper()
-        for entry in cik_map.values():
-            if str(entry.get("ticker", "")).upper() == ticker_upper:
-                cik = str(entry.get("cik_str", "")).zfill(10)
-                break
-
-        if not cik:
-            _logger.debug("CIK not found for %s", ticker)
-            return []
-
-        # Get recent filings from submissions
-        subs_path = downloader.download_submissions(cik)
-        if not subs_path or not subs_path.exists():
-            return []
-
-        with open(subs_path, encoding="utf-8") as f:
-            subs = json.load(f)
-
-        recent_filings = subs.get("filings", {}).get("recent", {})
-        forms_list = recent_filings.get("form", [])
-        dates_list = recent_filings.get("filingDate", [])
-        accessions_list = recent_filings.get("accessionNumber", [])
-        docs_list = recent_filings.get("primaryDocument", [])
-
-        collected = 0
-        for i, form_type in enumerate(forms_list):
-            if form_type not in ("10-K", "10-Q"):
-                continue
-            if collected >= 2:
-                break
-            filed_date = dates_list[i] if i < len(dates_list) else ""
-            accession = str(accessions_list[i]).replace("-", "") if i < len(accessions_list) else ""
-            primary_doc = docs_list[i] if i < len(docs_list) else ""
-
-            if not primary_doc:
-                continue
-
-            try:
-                url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession}/{primary_doc}"
-                resp = requests.get(url, timeout=10, headers={"User-Agent": "KestrelBot akossyrev@gmail.com"})
-                filings.append(
-                    {
-                        "form_type": form_type,
-                        "filed_date": filed_date,
-                        "text": resp.text[:100_000] if resp.ok else "",
-                    }
-                )
-                collected += 1
-            except Exception:
-                filings.append({"form_type": form_type, "filed_date": filed_date, "text": ""})
-                collected += 1
-
-    except Exception:
-        _logger.exception("Could not fetch 10-K/Q filings for %s", ticker)
+    columns = ("form", "filingDate", "accessionNumber", "primaryDocument")
+    for form_type, filed_date, accession, primary_doc in zip(*(recent.get(c, []) for c in columns)):
+        if form_type not in ("10-K", "10-Q") or not primary_doc:
+            continue
+        url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{str(accession).replace('-', '')}/{primary_doc}"
+        resp = requests.get(url, timeout=10, headers={"User-Agent": contact_user_agent("KestrelBot")})
+        resp.raise_for_status()
+        filings.append({"form_type": form_type, "filed_date": filed_date, "text": resp.text[:100_000]})
+        if len(filings) == 2:
+            break
 
     return filings
 
@@ -142,7 +113,7 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
         as_of_date: Date for job tracking.
 
     Returns:
-        Summary dict.
+        Summary dict; ``errors`` counts tickers whose filings couldn't be downloaded as well as failed LLM calls.
     """
     target_date = as_of_date or date.today()
     _logger.info("Risk diff job for %s", target_date)
@@ -168,6 +139,7 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
                 prev_risks = _extract_risk_section(prev["text"])
 
                 if not current_risks or not prev_risks:
+                    _logger.warning("No risk factor text in the filings of %s, skipped", ticker)
                     continue
 
                 input_ref = f"{ticker}_{current['filed_date']}_vs_{prev['filed_date']}"
@@ -209,7 +181,10 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
                 _logger.exception("Risk diff error for %s", ticker)
                 errors += 1
 
-        finish_job_run(_JOB_NAME, target_date, status="ok", rows_out=diffs_ok)
+        if errors and not diffs_ok:
+            finish_job_run(_JOB_NAME, target_date, status="failed", rows_out=0, error=f"all {errors} attempted tickers failed")
+        else:
+            finish_job_run(_JOB_NAME, target_date, status="ok", rows_out=diffs_ok)
         return {
             "tickers_processed": len(tickers),
             "diffs_ok": diffs_ok,
