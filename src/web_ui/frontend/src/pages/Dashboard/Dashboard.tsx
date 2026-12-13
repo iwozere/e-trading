@@ -149,7 +149,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
           borderRadius: 2
         }}
       >
-        <Typography variant="overline" color="text.secondary" display="block">
+        <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="overline">
           Time: {label}
         </Typography>
         <Typography variant="h6" sx={{ color: 'primary.main', fontWeight: 800 }}>
@@ -215,14 +215,14 @@ const Dashboard: React.FC = () => {
         </Box>
         <Grid container spacing={4}>
           {[1, 2, 3, 4].map(i => (
-            <Grid item xs={12} sm={6} md={3} key={i}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }} key={i}>
               <Skeleton variant="rectangular" height={140} sx={{ borderRadius: 2 }} />
             </Grid>
           ))}
-          <Grid item xs={12} md={8}>
+          <Grid size={{ xs: 12, md: 8 }}>
             <Skeleton variant="rectangular" height={400} sx={{ borderRadius: 2 }} />
           </Grid>
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Skeleton variant="rectangular" height={400} sx={{ borderRadius: 2 }} />
           </Grid>
         </Grid>
@@ -253,7 +253,7 @@ const Dashboard: React.FC = () => {
           <Typography variant="h4" gutterBottom sx={{ fontWeight: 800 }}>
             Trading Dashboard
           </Typography>
-          <Typography variant="body1" color="text.secondary">
+          <Typography sx={{ color: 'text.secondary' }} variant="body1">
             System pulse and active strategy performance
           </Typography>
         </Box>
@@ -278,7 +278,7 @@ const Dashboard: React.FC = () => {
 
       <Grid container spacing={4}>
         {/* Metric Cards Row */}
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Active Strategies" 
             value={runningStrategies} 
@@ -287,7 +287,7 @@ const Dashboard: React.FC = () => {
             color="primary.main"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Portfolio Balance" 
             value="+$520" 
@@ -297,7 +297,7 @@ const Dashboard: React.FC = () => {
             trend="2.6%"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="System Pulse" 
             value={systemStatus?.status?.toUpperCase() || 'UP'} 
@@ -306,7 +306,7 @@ const Dashboard: React.FC = () => {
             color="secondary.main"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Critical Alerts" 
             value={errorStrategies} 
@@ -317,7 +317,7 @@ const Dashboard: React.FC = () => {
         </Grid>
 
         {/* Charts & Metrics Row */}
-        <Grid item xs={12} md={8}>
+        <Grid size={{ xs: 12, md: 8 }}>
           <motion.div variants={itemVariants}>
             <Card sx={{ p: 2 }}>
               <CardContent>
@@ -364,7 +364,7 @@ const Dashboard: React.FC = () => {
           </motion.div>
         </Grid>
 
-        <Grid item xs={12} md={4}>
+        <Grid size={{ xs: 12, md: 4 }}>
           <motion.div variants={itemVariants}>
             <Card sx={{ height: '100%', p: 1 }}>
               <CardContent>
@@ -410,7 +410,7 @@ const Dashboard: React.FC = () => {
         </Grid>
 
         {/* Strategy Grid */}
-        <Grid item xs={12}>
+        <Grid size={12}>
           <Box sx={{ mt: 2 }}>
             <Typography variant="h6" gutterBottom sx={{ mb: 3, display: 'flex', alignItems: 'center' }}>
               Execution Engines
@@ -418,7 +418,7 @@ const Dashboard: React.FC = () => {
             </Typography>
             <Grid container spacing={3}>
               {strategies.map((strategy) => (
-                <Grid item xs={12} sm={6} md={4} key={strategy.instance_id}>
+                <Grid size={{ xs: 12, sm: 6, md: 4 }} key={strategy.instance_id}>
                   <motion.div 
                     variants={itemVariants}
                     whileHover={{ y: -5, transition: { duration: 0.2 } }}
@@ -446,12 +446,12 @@ const Dashboard: React.FC = () => {
                         </Typography>
                         
                         <Grid container spacing={1} sx={{ mb: 2 }}>
-                          <Grid item xs={6}>
-                            <Typography variant="caption" color="text.secondary">UPTIME</Typography>
+                          <Grid size={6}>
+                            <Typography sx={{ color: 'text.secondary' }} variant="caption">UPTIME</Typography>
                             <Typography variant="body2" sx={{ fontWeight: 600 }}>{formatUptime(strategy.uptime_seconds)}</Typography>
                           </Grid>
-                          <Grid item xs={6}>
-                            <Typography variant="caption" color="text.secondary">ERRORS</Typography>
+                          <Grid size={6}>
+                            <Typography sx={{ color: 'text.secondary' }} variant="caption">ERRORS</Typography>
                             <Typography variant="body2" sx={{ fontWeight: 600, color: strategy.error_count > 0 ? 'error.main' : 'inherit' }}>
                               {strategy.error_count}
                             </Typography>

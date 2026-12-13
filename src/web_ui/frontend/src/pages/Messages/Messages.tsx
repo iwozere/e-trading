@@ -178,7 +178,7 @@ const Messages: React.FC = () => {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4" component="h1">
           Messages
         </Typography>
@@ -199,7 +199,7 @@ const Messages: React.FC = () => {
             Filters
           </Typography>
           <Grid container spacing={2}>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
                 size="small"
@@ -209,7 +209,7 @@ const Messages: React.FC = () => {
                 placeholder="Recipient ID contains…"
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
                 size="small"
@@ -219,7 +219,7 @@ const Messages: React.FC = () => {
                 placeholder="Content / type / template"
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
                 size="small"
@@ -227,10 +227,10 @@ const Messages: React.FC = () => {
                 label="From"
                 value={draft.start_date}
                 onChange={(e) => handleDraftChange('start_date', e.target.value)}
-                InputLabelProps={{ shrink: true }}
+                slotProps={{ inputLabel: { shrink: true } }}
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
                 size="small"
@@ -238,10 +238,10 @@ const Messages: React.FC = () => {
                 label="To"
                 value={draft.end_date}
                 onChange={(e) => handleDraftChange('end_date', e.target.value)}
-                InputLabelProps={{ shrink: true }}
+                slotProps={{ inputLabel: { shrink: true } }}
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <FormControl fullWidth size="small">
                 <InputLabel>Status</InputLabel>
                 <Select
@@ -258,7 +258,7 @@ const Messages: React.FC = () => {
                 </Select>
               </FormControl>
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <FormControl fullWidth size="small">
                 <InputLabel>Channel</InputLabel>
                 <Select
@@ -275,7 +275,7 @@ const Messages: React.FC = () => {
                 </Select>
               </FormControl>
             </Grid>
-            <Grid item xs={12} sm={6} md={3} display="flex" alignItems="center">
+            <Grid size={{ xs: 12, sm: 6, md: 3 }} sx={{ display: 'flex', alignItems: 'center' }}>
               <Button
                 fullWidth
                 variant="contained"
@@ -299,7 +299,7 @@ const Messages: React.FC = () => {
       {isLoading ? (
         <Card>
           <CardContent>
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
               <CircularProgress />
               <Typography variant="body1" sx={{ ml: 2 }}>
                 Loading messages…
@@ -328,7 +328,7 @@ const Messages: React.FC = () => {
                   {messages.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} align="center">
-                        <Typography variant="body2" color="text.secondary" sx={{ py: 3 }}>
+                        <Typography variant="body2" sx={{ color: 'text.secondary', py: 3 }}>
                           No messages found for the selected filters.
                         </Typography>
                       </TableCell>
@@ -351,7 +351,7 @@ const Messages: React.FC = () => {
                           <Chip label={msg.status} size="small" color={statusColor(msg.status)} />
                         </TableCell>
                         <TableCell sx={{ maxWidth: 320 }}>
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography sx={{ color: 'text.secondary' }} variant="caption">
                             {contentPreview(msg.content)}
                           </Typography>
                         </TableCell>
@@ -405,9 +405,9 @@ const Messages: React.FC = () => {
                 />
                 <Box sx={{ display: 'flex', alignItems: 'center', mt: 0.5 }}>
                   <Box sx={{ width: 70, flexShrink: 0 }}>
-                    <Typography variant="caption" color="text.secondary">Via</Typography>
+                    <Typography sx={{ color: 'text.secondary' }} variant="caption">Via</Typography>
                   </Box>
-                  <Stack direction="row" spacing={0.5} flexWrap="wrap">
+                  <Stack sx={{ flexWrap: 'wrap' }} direction="row" spacing={0.5}>
                     {(selected.channels || []).map((c) => (
                       <Chip key={c} label={c} size="small" variant="outlined" />
                     ))}
@@ -418,7 +418,7 @@ const Messages: React.FC = () => {
 
               {/* Attachments */}
               {attachmentNames(selected).length > 0 && (
-                <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mb: 1.5 }}>
+                <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1.5 }}>
                   {attachmentNames(selected).map((name) => (
                     <Chip
                       key={name}
@@ -488,7 +488,7 @@ const Messages: React.FC = () => {
 const EmailHeaderRow: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <Box sx={{ display: 'flex', alignItems: 'baseline', mt: 0.25 }}>
     <Box sx={{ width: 70, flexShrink: 0 }}>
-      <Typography variant="caption" color="text.secondary">{label}</Typography>
+      <Typography sx={{ color: 'text.secondary' }} variant="caption">{label}</Typography>
     </Box>
     <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>{value}</Typography>
   </Box>

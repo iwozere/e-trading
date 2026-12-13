@@ -105,7 +105,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
       onClose={handleClose}
       maxWidth="xs"
       fullWidth
-      PaperProps={{
+      slotProps={{ paper: {
         sx: {
           backgroundColor: 'hsl(230, 50%, 10%)',
           backgroundImage: 'none',
@@ -113,7 +113,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
           boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.5)',
           borderRadius: 3,
         }
-      }}
+      } }}
     >
       <DialogTitle sx={{ fontFamily: 'Outfit, sans-serif', fontWeight: 600, borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
         Change Password
@@ -144,7 +144,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             disabled={loading || isSystemUser}
-            InputProps={{
+            slotProps={{ input: {
               endAdornment: (
                 <InputAdornment position="end">
                   <IconButton
@@ -156,7 +156,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
                   </IconButton>
                 </InputAdornment>
               ),
-            }}
+            } }}
           />
 
           <TextField
@@ -170,7 +170,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             disabled={loading || isSystemUser}
-            InputProps={{
+            slotProps={{ input: {
               endAdornment: (
                 <InputAdornment position="end">
                   <IconButton
@@ -182,7 +182,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
                   </IconButton>
                 </InputAdornment>
               ),
-            }}
+            } }}
           />
 
           <TextField
@@ -196,7 +196,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             disabled={loading || isSystemUser}
-            InputProps={{
+            slotProps={{ input: {
               endAdornment: (
                 <InputAdornment position="end">
                   <IconButton
@@ -208,7 +208,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
                   </IconButton>
                 </InputAdornment>
               ),
-            }}
+            } }}
           />
         </DialogContent>
         

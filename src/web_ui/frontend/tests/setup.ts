@@ -9,7 +9,7 @@
  */
 
 // Import jest-dom matchers
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
 
 // Note: vi is available globally when vitest globals are enabled
 // No need to import { vi } from 'vitest'

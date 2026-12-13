@@ -384,7 +384,7 @@ export default defineConfig({
 - Required Python packages (see `requirements.txt`)
 
 **Node.js:**
-- Node.js 18.0.0+
+- Node.js 24.15+ (or 22.22.2+)
 - npm (comes with Node.js)
 
 **System:**
@@ -398,8 +398,8 @@ export default defineConfig({
 # Update system
 sudo apt update && sudo apt upgrade -y
 
-# Install Node.js 18.x
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+# Install Node.js 24.x
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
 # Install Python development tools
@@ -454,7 +454,7 @@ pip install -r requirements.txt
 #### 3. Node.js/npm Not Found
 ```bash
 # Install Node.js on Ubuntu/Debian
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
 # Verify installation

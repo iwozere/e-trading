@@ -163,7 +163,7 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
   return (
     <Card sx={{ border: '1px solid rgba(255,255,255,0.05)' }}>
       <CardContent sx={{ p: 4 }}>
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={4}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4 }}>
           <Typography variant="h5" sx={{ fontWeight: 800, fontFamily: 'Outfit' }}>
             Logic Engine Builder
           </Typography>
@@ -186,12 +186,12 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
           {steps.map((label) => (
             <Step key={label}>
               <StepLabel 
-                StepIconProps={{ 
+                slotProps={{ stepIcon: { 
                    sx: { 
                      '&.Mui-active': { color: 'primary.main' },
                      '&.Mui-completed': { color: 'success.main' }
                    } 
-                }}
+                } }}
               >
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>{label}</Typography>
               </StepLabel>
@@ -212,7 +212,7 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
               <Box>
                 {mode === 'alert' ? (
                   <Grid container spacing={4}>
-                    <Grid item xs={12} sm={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 700, color: 'text.secondary' }}>ASSET SYMBOL</Typography>
                       <TextField 
                         fullWidth 
@@ -221,7 +221,7 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
                         onChange={e => setTicker(e.target.value.toUpperCase())} 
                       />
                     </Grid>
-                    <Grid item xs={12} sm={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 700, color: 'text.secondary' }}>TIMEFRAME</Typography>
                       <TextField 
                         select 
@@ -235,14 +235,14 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
                   </Grid>
                 ) : (
                   <Grid container spacing={4}>
-                    <Grid item xs={12} sm={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 700, color: 'text.secondary' }}>TYPE</Typography>
                       <TextField select fullWidth value={scheduleType} onChange={e => setScheduleType(e.target.value)}>
                         <MenuItem value="screener">Stock Screener</MenuItem>
                         <MenuItem value="report">Daily Report</MenuItem>
                       </TextField>
                     </Grid>
-                    <Grid item xs={12} sm={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 700, color: 'text.secondary' }}>LIST TYPE</Typography>
                       <TextField select fullWidth value={screenerList} onChange={e => setScreenerList(e.target.value)}>
                         <MenuItem value="us_small_cap">US Small Cap</MenuItem>
@@ -258,10 +258,10 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
             {/* STEP 1: LOGIC BUILDER */}
             {activeStep === 1 && mode === 'alert' && (
               <Box>
-                <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
                   <Box>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.secondary' }}>RULE SET OPERATOR</Typography>
-                    <Typography variant="caption" color="text.disabled">How should we evaluate multiple conditions?</Typography>
+                    <Typography sx={{ color: 'text.disabled' }} variant="caption">How should we evaluate multiple conditions?</Typography>
                   </Box>
                   <TextField
                     select
@@ -308,7 +308,7 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
                         </TextField>
 
                         {plugin ? (
-                          <Box flexGrow={1}>
+                          <Box sx={{ flexGrow: 1 }}>
                             <plugin.FormComponent 
                               params={condition.pluginParams || {}} 
                               onChange={(newParams) => updateCondition(condition.id, 'pluginParams', newParams)} 
@@ -394,8 +394,8 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
                     </Box>
                 </Box>
 
-                <Box p={2} bgcolor="rgba(0,0,0,0.2)" borderRadius={2} border="1px solid rgba(255,255,255,0.05)">
-                  <Typography variant="caption" color="text.secondary" display="flex" alignItems="center" mb={1}>
+                <Box sx={{ p: 2, bgcolor: 'rgba(0,0,0,0.2)', borderRadius: 2, border: '1px solid rgba(255,255,255,0.05)' }}>
+                  <Typography sx={{ color: 'text.secondary', display: 'flex', alignItems: 'center', mb: 1 }} variant="caption">
                     <CodeIcon fontSize="small" sx={{ mr: 1 }} /> Generated Specification
                   </Typography>
                   <pre style={{ margin: 0, fontSize: '0.85rem', color: theme.palette.primary.main }}>
@@ -409,7 +409,7 @@ const ConfigBuilder: React.FC<ConfigBuilderProps> = ({ onSave, onCancel, initial
 
         <Divider sx={{ my: 4 }} />
 
-        <Box display="flex" justifyContent="space-between" mt={3}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 3 }}>
           <Button variant="outlined" color="inherit" onClick={onCancel}>
             Cancel
           </Button>

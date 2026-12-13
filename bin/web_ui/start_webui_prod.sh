@@ -138,7 +138,7 @@ if [ ! -d "$FRONTEND_DIST" ]; then
     # Check if Node.js is available
     if ! command -v node &> /dev/null; then
         log_error "Node.js is not installed"
-        log_error "Please install Node.js >= 18.0.0"
+        log_error "Please install Node.js 24.15 or newer (22.22.2+ also works)"
         exit 1
     fi
     

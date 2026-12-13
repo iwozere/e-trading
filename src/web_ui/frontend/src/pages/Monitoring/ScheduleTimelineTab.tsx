@@ -164,7 +164,7 @@ const ScheduleTimelineTab: React.FC = () => {
 
   if (isLoading) {
     return (
-      <Box display="flex" justifyContent="center" py={6}>
+      <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
         <CircularProgress />
       </Box>
     );
@@ -177,7 +177,7 @@ const ScheduleTimelineTab: React.FC = () => {
     <Stack spacing={2}>
       <Card>
         <CardContent>
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
+          <Stack sx={{ alignItems: { md: 'center' }, flexWrap: 'wrap' }} direction={{ xs: 'column', md: 'row' }} spacing={2} useFlexGap>
             <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v: Mode | null) => v && setMode(v)}>
               <ToggleButton value="planned">Planned (next 7 days)</ToggleButton>
               <ToggleButton value="actual">Actual runs</ToggleButton>
@@ -213,7 +213,7 @@ const ScheduleTimelineTab: React.FC = () => {
               label="Only colliding"
             />
           </Stack>
-          <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+          <Typography sx={{ color: 'text.secondary', display: 'block', mt: 1 }} variant="caption">
             Times in {tz}. {mode === 'planned'
               ? 'Bars use each job’s median duration of recent runs (grey = never finished, drawn as 5 min).'
               : 'Bars are real runs; on a weekday that occurred several times in the window, runs from all those dates are overlaid.'}{' '}
@@ -225,9 +225,9 @@ const ScheduleTimelineTab: React.FC = () => {
       <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
         <Box sx={{ minWidth: 900 }}>
           {/* hour axis */}
-          <Box display="flex" sx={{ borderBottom: 1, borderColor: 'divider', position: 'sticky', top: 0, bgcolor: 'background.paper' }}>
+          <Box sx={{ display: 'flex', borderBottom: 1, borderColor: 'divider', position: 'sticky', top: 0, bgcolor: 'background.paper' }}>
             <Box sx={{ width: LABEL_WIDTH, flexShrink: 0, px: 1, py: 0.5 }}>
-              <Typography variant="caption" color="text.secondary">
+              <Typography sx={{ color: 'text.secondary' }} variant="caption">
                 {rows.length} jobs
               </Typography>
             </Box>
@@ -236,8 +236,7 @@ const ScheduleTimelineTab: React.FC = () => {
                 <Typography
                   key={h}
                   variant="caption"
-                  color="text.secondary"
-                  sx={{ position: 'absolute', left: `${(h / 24) * 100}%`, top: 4, pl: 0.25 }}
+                  sx={{ color: 'text.secondary', position: 'absolute', left: `${(h / 24) * 100}%`, top: 4, pl: 0.25 }}
                 >
                   {String(h).padStart(2, '0')}
                 </Typography>
@@ -246,7 +245,7 @@ const ScheduleTimelineTab: React.FC = () => {
           </Box>
 
           {rows.length === 0 && (
-            <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>
+            <Typography variant="body2" sx={{ color: 'text.secondary', p: 2 }}>
               No jobs on {WEEKDAYS[weekday]}.
             </Typography>
           )}
@@ -254,14 +253,12 @@ const ScheduleTimelineTab: React.FC = () => {
           {rows.map(({ job, slots }) => {
             const colliding = collidingIds.has(job.schedule_id);
             return (
-              <Box key={job.schedule_id} display="flex" sx={{ borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}>
+              <Box key={job.schedule_id} sx={{ display: 'flex', borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}>
                 <Tooltip title={`${job.cron} (UTC)${job.frequent ? ' — frequent' : ''}`} placement="right">
                   <Box sx={{ width: LABEL_WIDTH, flexShrink: 0, px: 1, py: 0.5, overflow: 'hidden' }}>
-                    <Typography
+                    <Typography sx={{ fontWeight: colliding ? 600 : 400, color: colliding ? 'secondary.main' : 'text.primary' }}
                       variant="body2"
                       noWrap
-                      fontWeight={colliding ? 600 : 400}
-                      color={colliding ? 'secondary.main' : 'text.primary'}
                     >
                       {job.name}
                     </Typography>
@@ -325,7 +322,7 @@ const ScheduleTimelineTab: React.FC = () => {
             Collisions on {WEEKDAYS[weekday]} ({dayCollisions.length})
           </Typography>
           {dayCollisions.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
+            <Typography sx={{ color: 'text.secondary' }} variant="body2">
               No overlapping jobs.
             </Typography>
           ) : (

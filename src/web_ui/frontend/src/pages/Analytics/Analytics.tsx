@@ -19,7 +19,7 @@ import {
 import { 
   BarChart as BarChartIcon,
   Timeline as TimelineIcon,
-  CheckCircleOutline as CheckIcon,
+  CheckCircleOutlined as CheckIcon,
   NotificationsActive as AlertIcon,
   TrendingUp,
   Refresh,
@@ -104,14 +104,14 @@ const Analytics: React.FC = () => {
         </Box>
         <Grid container spacing={4}>
           {[1, 2, 3, 4].map(i => (
-            <Grid item xs={12} sm={6} md={3} key={i}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }} key={i}>
               <Skeleton variant="rectangular" height={140} sx={{ borderRadius: 2 }} />
             </Grid>
           ))}
-          <Grid item xs={12} md={8}>
+          <Grid size={{ xs: 12, md: 8 }}>
             <Skeleton variant="rectangular" height={400} sx={{ borderRadius: 2 }} />
           </Grid>
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Skeleton variant="rectangular" height={400} sx={{ borderRadius: 2 }} />
           </Grid>
         </Grid>
@@ -140,12 +140,12 @@ const Analytics: React.FC = () => {
       animate="visible"
       sx={{ p: 4, maxWidth: 1600, mx: 'auto' }}
     >
-      <Box display="flex" justifyContent="space-between" alignItems="flex-end" mb={4}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', mb: 4 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 800, mb: 1, fontFamily: 'Outfit' }}>
             Performance Analytics
           </Typography>
-          <Typography variant="body1" color="text.secondary">
+          <Typography sx={{ color: 'text.secondary' }} variant="body1">
             Deep dive into system reliability and notification metrics
           </Typography>
         </Box>
@@ -173,7 +173,7 @@ const Analytics: React.FC = () => {
       )}
 
       <Grid container spacing={4} sx={{ mb: 4 }}>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Total Notifications" 
             value={notifStats.total_sent || 0} 
@@ -181,7 +181,7 @@ const Analytics: React.FC = () => {
             subtitle={`Broadcasted in ${days}d`}
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Dispatch Success" 
             value={`${(notifStats.success_rate || 98.4).toFixed(1)}%`} 
@@ -190,7 +190,7 @@ const Analytics: React.FC = () => {
             subtitle="Delivery reliability"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="System Events" 
             value={sysStats.total_events || 1242} 
@@ -199,7 +199,7 @@ const Analytics: React.FC = () => {
             subtitle="Logged interactions"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <MetricCard 
             title="Avg. Latency" 
             value="142ms"
@@ -209,7 +209,7 @@ const Analytics: React.FC = () => {
           />
         </Grid>
 
-        <Grid item xs={12} md={8}>
+        <Grid size={{ xs: 12, md: 8 }}>
           <motion.div variants={itemVariants}>
             <Card sx={{ p: 2 }}>
               <CardContent>
@@ -261,7 +261,7 @@ const Analytics: React.FC = () => {
           </motion.div>
         </Grid>
 
-        <Grid item xs={12} md={4}>
+        <Grid size={{ xs: 12, md: 4 }}>
           <motion.div variants={itemVariants}>
             <Card sx={{ height: '100%', p: 2 }}>
               <CardContent>
@@ -288,7 +288,7 @@ const Analytics: React.FC = () => {
                     </AreaChart>
                   </ResponsiveContainer>
                 </Box>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 2, textAlign: 'center' }}>
+                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2, textAlign: 'center' }}>
                   Relative system uptime vs notification load balance.
                 </Typography>
               </CardContent>

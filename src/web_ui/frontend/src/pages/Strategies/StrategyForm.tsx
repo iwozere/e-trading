@@ -38,10 +38,10 @@ import { createStrategy, updateStrategy, getStrategy, getStrategyTemplates } fro
 
 // Validation schema
 const strategySchema = z.object({
-  id: z.string().min(1, 'Strategy ID is required'),
-  name: z.string().min(1, 'Strategy name is required'),
+  id: z.string('Strategy ID is required').min(1, 'Strategy ID is required'),
+  name: z.string('Strategy name is required').min(1, 'Strategy name is required'),
   enabled: z.boolean(),
-  symbol: z.string().min(1, 'Symbol is required'),
+  symbol: z.string('Symbol is required').min(1, 'Symbol is required'),
   broker: z.object({
     type: z.enum(['binance', 'ibkr', 'mock']),
     trading_mode: z.enum(['paper', 'live']),
@@ -68,11 +68,11 @@ const strategySchema = z.object({
     parameters: z.object({
       entry_logic: z.object({
         name: z.string().min(1, 'Entry logic is required'),
-        params: z.record(z.any()),
+        params: z.record(z.string(), z.any()),
       }),
       exit_logic: z.object({
         name: z.string().min(1, 'Exit logic is required'),
-        params: z.record(z.any()),
+        params: z.record(z.string(), z.any()),
       }),
       position_size: z.number().min(0).max(1),
     }),
@@ -313,7 +313,7 @@ const StrategyForm: React.FC = () => {
       <form onSubmit={handleSubmit(onSubmit)}>
         <Grid container spacing={3}>
           {/* Basic Information */}
-          <Grid item xs={12}>
+          <Grid size={12}>
             <Card>
               <CardContent>
                 <Typography variant="h6" gutterBottom>
@@ -321,7 +321,7 @@ const StrategyForm: React.FC = () => {
                 </Typography>
                 
                 <Grid container spacing={2}>
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="id"
                       control={control}
@@ -338,7 +338,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="name"
                       control={control}
@@ -354,7 +354,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="symbol"
                       control={control}
@@ -371,7 +371,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="enabled"
                       control={control}
@@ -390,7 +390,7 @@ const StrategyForm: React.FC = () => {
 
           {/* Template Selection */}
           {!isEditing && templates?.templates && (
-            <Grid item xs={12}>
+            <Grid size={12}>
               <Card>
                 <CardContent>
                   <Typography variant="h6" gutterBottom>
@@ -417,14 +417,14 @@ const StrategyForm: React.FC = () => {
           )}
 
           {/* Broker Configuration */}
-          <Grid item xs={12}>
+          <Grid size={12}>
             <Accordion defaultExpanded>
               <AccordionSummary expandIcon={<ExpandMore />}>
                 <Typography variant="h6">Broker Configuration</Typography>
               </AccordionSummary>
               <AccordionDetails>
                 <Grid container spacing={2}>
-                  <Grid item xs={12} md={4}>
+                  <Grid size={{ xs: 12, md: 4 }}>
                     <Controller
                       name="broker.type"
                       control={control}
@@ -441,7 +441,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={4}>
+                  <Grid size={{ xs: 12, md: 4 }}>
                     <Controller
                       name="broker.trading_mode"
                       control={control}
@@ -457,7 +457,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={4}>
+                  <Grid size={{ xs: 12, md: 4 }}>
                     <Controller
                       name="broker.cash"
                       control={control}
@@ -478,14 +478,14 @@ const StrategyForm: React.FC = () => {
           </Grid>
 
           {/* Strategy Configuration */}
-          <Grid item xs={12}>
+          <Grid size={12}>
             <Accordion defaultExpanded>
               <AccordionSummary expandIcon={<ExpandMore />}>
                 <Typography variant="h6">Strategy Configuration</Typography>
               </AccordionSummary>
               <AccordionDetails>
                 <Grid container spacing={2}>
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="strategy.parameters.entry_logic.name"
                       control={control}
@@ -504,7 +504,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="strategy.parameters.exit_logic.name"
                       control={control}
@@ -523,7 +523,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="strategy.parameters.position_size"
                       control={control}
@@ -533,7 +533,7 @@ const StrategyForm: React.FC = () => {
                           label="Position Size (0-1)"
                           type="number"
                           fullWidth
-                          inputProps={{ min: 0, max: 1, step: 0.01 }}
+                          slotProps={{ htmlInput: { min: 0, max: 1, step: 0.01 } }}
                           onChange={(e) => field.onChange(parseFloat(e.target.value))}
                         />
                       )}
@@ -545,14 +545,14 @@ const StrategyForm: React.FC = () => {
           </Grid>
 
           {/* Risk Management */}
-          <Grid item xs={12}>
+          <Grid size={12}>
             <Accordion>
               <AccordionSummary expandIcon={<ExpandMore />}>
                 <Typography variant="h6">Risk Management</Typography>
               </AccordionSummary>
               <AccordionDetails>
                 <Grid container spacing={2}>
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="risk_management.max_position_size"
                       control={control}
@@ -568,7 +568,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="risk_management.max_daily_loss"
                       control={control}
@@ -584,7 +584,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={4}>
+                  <Grid size={{ xs: 12, md: 4 }}>
                     <Controller
                       name="risk_management.stop_loss_pct"
                       control={control}
@@ -600,7 +600,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={4}>
+                  <Grid size={{ xs: 12, md: 4 }}>
                     <Controller
                       name="risk_management.take_profit_pct"
                       control={control}
@@ -616,7 +616,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={4}>
+                  <Grid size={{ xs: 12, md: 4 }}>
                     <Controller
                       name="risk_management.max_daily_trades"
                       control={control}
@@ -637,14 +637,14 @@ const StrategyForm: React.FC = () => {
           </Grid>
 
           {/* Notifications */}
-          <Grid item xs={12}>
+          <Grid size={12}>
             <Accordion>
               <AccordionSummary expandIcon={<ExpandMore />}>
                 <Typography variant="h6">Notifications</Typography>
               </AccordionSummary>
               <AccordionDetails>
                 <Grid container spacing={2}>
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="notifications.position_opened"
                       control={control}
@@ -657,7 +657,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="notifications.position_closed"
                       control={control}
@@ -670,7 +670,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="notifications.email_enabled"
                       control={control}
@@ -683,7 +683,7 @@ const StrategyForm: React.FC = () => {
                     />
                   </Grid>
                   
-                  <Grid item xs={12} md={6}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <Controller
                       name="notifications.telegram_enabled"
                       control={control}

@@ -34,7 +34,7 @@ import {
   Error as ErrorIcon,
   ExpandLess,
   ExpandMore,
-  HelpOutline as UnknownIcon,
+  HelpOutlined as UnknownIcon,
   Memory as MemoryIcon,
   NetworkCheck as NetworkIcon,
   PlayArrow as PlayArrowIcon,
@@ -191,7 +191,7 @@ const MetricBox: React.FC<MetricBoxProps> = ({ title, value, icon, subtitle, val
       {value}
     </Typography>
     {subtitle && (
-      <Typography variant="caption" color="text.secondary">
+      <Typography sx={{ color: 'text.secondary' }} variant="caption">
         {subtitle}
       </Typography>
     )}
@@ -284,7 +284,7 @@ const SystemTab: React.FC = () => {
       )}
 
       <Grid container spacing={3} sx={{ mb: 4 }}>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Service Version"
             value={statusData?.version || 'N/A'}
@@ -292,7 +292,7 @@ const SystemTab: React.FC = () => {
             subtitle={statusData?.service_name || 'Alkotrader'}
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Uptime"
             value={formatUptime(statusData?.uptime_seconds)}
@@ -300,7 +300,7 @@ const SystemTab: React.FC = () => {
             subtitle="Time since last restart"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="CPU Usage"
             value={`${cpuUsage.toFixed(1)}%`}
@@ -308,7 +308,7 @@ const SystemTab: React.FC = () => {
             subtitle="Current system load"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Memory Usage"
             value={`${memUsage.toFixed(1)}%`}
@@ -316,7 +316,7 @@ const SystemTab: React.FC = () => {
             subtitle="Current RAM usage"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Temperature"
             value={tempC ? `${tempC.toFixed(1)}°C` : 'N/A'}
@@ -325,7 +325,7 @@ const SystemTab: React.FC = () => {
             valueColor={tempColor}
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Disk Usage"
             value={diskUsage != null ? `${diskUsage.toFixed(1)}%` : 'N/A'}
@@ -334,7 +334,7 @@ const SystemTab: React.FC = () => {
             valueColor={diskColor}
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Swap Usage"
             value={swapUsage != null ? `${swapUsage.toFixed(1)}%` : 'N/A'}
@@ -343,7 +343,7 @@ const SystemTab: React.FC = () => {
             valueColor={swapColor}
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="CPU Frequency"
             value={cpuFreqMhz ? `${(cpuFreqMhz / 1000).toFixed(2)} GHz` : 'N/A'}
@@ -351,7 +351,7 @@ const SystemTab: React.FC = () => {
             subtitle="Current clock speed"
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Load Average"
             value={loadAvg ? loadAvg.map((v: number) => v.toFixed(2)).join(' / ') : 'N/A'}
@@ -360,7 +360,7 @@ const SystemTab: React.FC = () => {
             valueColor={loadColor}
           />
         </Grid>
-        <Grid item xs={12} sm={6} md={2.4}>
+        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
           <MetricBox
             title="Host Uptime"
             value={formatUptime(hostUptime)}
@@ -372,7 +372,7 @@ const SystemTab: React.FC = () => {
 
       <Grid container spacing={3} sx={{ mb: 4 }}>
         {perCore.length > 0 && (
-          <Grid item xs={12} md={6}>
+          <Grid size={{ xs: 12, md: 6 }}>
             <Card sx={{ height: '100%' }}>
               <CardContent>
                 <Typography variant="h6" gutterBottom>Per-Core CPU</Typography>
@@ -380,7 +380,7 @@ const SystemTab: React.FC = () => {
                 {perCore.map((usage, i) => (
                   <Box key={i} sx={{ mb: 1.5 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-                      <Typography variant="caption" color="text.secondary">Core {i}</Typography>
+                      <Typography sx={{ color: 'text.secondary' }} variant="caption">Core {i}</Typography>
                       <Typography variant="caption">{usage.toFixed(0)}%</Typography>
                     </Box>
                     <LinearProgress
@@ -395,7 +395,7 @@ const SystemTab: React.FC = () => {
             </Card>
           </Grid>
         )}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card sx={{ height: '100%' }}>
             <CardContent>
               <Typography variant="h6" gutterBottom>I/O Throughput</Typography>
@@ -405,7 +405,7 @@ const SystemTab: React.FC = () => {
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <NetworkIcon color="action" />
                     <Box>
-                      <Typography variant="body2" color="text.secondary">Network</Typography>
+                      <Typography sx={{ color: 'text.secondary' }} variant="body2">Network</Typography>
                       <Typography variant="body1">
                         ↓ {fmtRate(ioRates.netRecv)} &nbsp;·&nbsp; ↑ {fmtRate(ioRates.netSent)}
                       </Typography>
@@ -414,7 +414,7 @@ const SystemTab: React.FC = () => {
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <StorageIcon color="action" />
                     <Box>
-                      <Typography variant="body2" color="text.secondary">Disk</Typography>
+                      <Typography sx={{ color: 'text.secondary' }} variant="body2">Disk</Typography>
                       <Typography variant="body1">
                         read {fmtRate(ioRates.diskRead)} &nbsp;·&nbsp; write {fmtRate(ioRates.diskWrite)}
                       </Typography>
@@ -422,7 +422,7 @@ const SystemTab: React.FC = () => {
                   </Box>
                 </Box>
               ) : (
-                <Typography variant="body2" color="text.secondary">
+                <Typography sx={{ color: 'text.secondary' }} variant="body2">
                   Measuring… (rates appear after the next refresh)
                 </Typography>
               )}
@@ -439,11 +439,11 @@ const SystemTab: React.FC = () => {
           <Divider sx={{ mb: 2 }} />
           <Box sx={{ display: 'flex', gap: 4 }}>
             <Box>
-              <Typography variant="body2" color="text.secondary">Active Strategies</Typography>
+              <Typography sx={{ color: 'text.secondary' }} variant="body2">Active Strategies</Typography>
               <Typography variant="h5">{statusData?.active_strategies || 0}</Typography>
             </Box>
             <Box>
-              <Typography variant="body2" color="text.secondary">Total Configured</Typography>
+              <Typography sx={{ color: 'text.secondary' }} variant="body2">Total Configured</Typography>
               <Typography variant="h5">{statusData?.total_strategies || 0}</Typography>
             </Box>
           </Box>
@@ -469,7 +469,7 @@ const ServicesTab: React.FC = () => {
       <Typography variant="h6" gutterBottom>System Services</Typography>
       <Grid container spacing={2} sx={{ mb: 4 }}>
         {services.map((svc) => (
-          <Grid item xs={12} sm={6} md={3} key={svc.name}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }} key={svc.name}>
             <Paper
               variant="outlined"
               sx={{
@@ -490,14 +490,14 @@ const ServicesTab: React.FC = () => {
                   sx={{ fontWeight: 700, fontSize: '0.65rem', height: 20 }}
                 />
               </Box>
-              <Typography variant="body1" fontWeight={600} sx={{ mt: 1 }}>
+              <Typography variant="body1" sx={{ fontWeight: 600, mt: 1 }}>
                 {svc.display_name}
               </Typography>
-              <Typography variant="caption" color="text.secondary">
+              <Typography sx={{ color: 'text.secondary' }} variant="caption">
                 {svc.name}
               </Typography>
               {svc.has_errors && (
-                <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.5 }}>
+                <Typography variant="caption" sx={{ color: 'warning.main', display: 'block', mt: 0.5 }}>
                   Errors detected in logs
                 </Typography>
               )}
@@ -509,7 +509,7 @@ const ServicesTab: React.FC = () => {
       <Typography variant="h6" gutterBottom>Notification Channels</Typography>
       <Grid container spacing={2}>
         {Object.entries(channels).map(([name, ch]) => (
-          <Grid item xs={12} sm={6} md={4} key={name}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }} key={name}>
             <Paper
               variant="outlined"
               sx={{
@@ -526,7 +526,7 @@ const ServicesTab: React.FC = () => {
                   sx={{ fontWeight: 700, fontSize: '0.65rem', height: 20 }}
                 />
               </Box>
-              <Typography variant="body1" fontWeight={600} sx={{ mt: 1, textTransform: 'capitalize' }}>
+              <Typography variant="body1" sx={{ fontWeight: 600, mt: 1, textTransform: 'capitalize' }}>
                 {name}
               </Typography>
             </Paper>
@@ -567,7 +567,7 @@ const RunHistoryStrip: React.FC<{ runs: RecentRun[] }> = ({ runs }) => {
         );
       })}
       {runs.length === 0 && (
-        <Typography variant="caption" color="text.disabled">No runs yet</Typography>
+        <Typography sx={{ color: 'text.disabled' }} variant="caption">No runs yet</Typography>
       )}
     </Box>
   );
@@ -599,14 +599,14 @@ const LogViewerDrawer: React.FC<LogViewerDrawerProps> = ({ open, runId, pipeline
   };
 
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} PaperProps={{ sx: { width: { xs: '100%', sm: 680 } } }}>
+    <Drawer anchor="right" open={open} onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 680 } } } }}>
       <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <Box>
             <Typography variant="h6">Pipeline Logs</Typography>
-            <Typography variant="caption" color="text.secondary">{pipelineName}</Typography>
+            <Typography sx={{ color: 'text.secondary' }} variant="caption">{pipelineName}</Typography>
             {data?.started_at && (
-              <Typography variant="caption" color="text.secondary" display="block">{fmtDate(data.started_at)}</Typography>
+              <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption">{fmtDate(data.started_at)}</Typography>
             )}
           </Box>
           <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5 }}>
@@ -626,7 +626,7 @@ const LogViewerDrawer: React.FC<LogViewerDrawerProps> = ({ open, runId, pipeline
 
         {data?.source && data.source !== 'none' && (
           <Box sx={{ px: 2, py: 0.5, bgcolor: 'action.hover', borderBottom: 1, borderColor: 'divider' }}>
-            <Typography variant="caption" color="text.secondary">
+            <Typography sx={{ color: 'text.secondary' }} variant="caption">
               {data.source === 'file' ? `file: ${data.log_path}` : 'source: database result'}
             </Typography>
           </Box>
@@ -691,8 +691,8 @@ const PipelineRow: React.FC<PipelineRowProps> = ({ pipeline: p, onTrigger, onVie
           </IconButton>
         </TableCell>
         <TableCell>
-          <Typography variant="body2" fontWeight={600}>{p.name}</Typography>
-          <Typography variant="caption" color="text.secondary">{p.job_type}</Typography>
+          <Typography sx={{ fontWeight: 600 }} variant="body2">{p.name}</Typography>
+          <Typography sx={{ color: 'text.secondary' }} variant="caption">{p.job_type}</Typography>
         </TableCell>
         <TableCell>
           <Tooltip title={cronToHuman(p.cron)} arrow placement="top">
@@ -717,15 +717,13 @@ const PipelineRow: React.FC<PipelineRowProps> = ({ pipeline: p, onTrigger, onVie
         </TableCell>
         <TableCell>
           {p.success_rate_10 !== null ? (
-            <Typography
+            <Typography sx={{ color: p.success_rate_10 >= 0.8 ? 'success.main' : p.success_rate_10 >= 0.5 ? 'warning.main' : 'error.main', fontWeight: 600 }}
               variant="body2"
-              color={p.success_rate_10 >= 0.8 ? 'success.main' : p.success_rate_10 >= 0.5 ? 'warning.main' : 'error.main'}
-              fontWeight={600}
             >
               {Math.round(p.success_rate_10 * 100)}%
             </Typography>
           ) : (
-            <Typography variant="body2" color="text.disabled">—</Typography>
+            <Typography sx={{ color: 'text.disabled' }} variant="body2">—</Typography>
           )}
         </TableCell>
         <TableCell>
@@ -768,7 +766,7 @@ const PipelineRow: React.FC<PipelineRowProps> = ({ pipeline: p, onTrigger, onVie
         <TableCell colSpan={10} sx={{ py: 0 }}>
           <Collapse in={open} timeout="auto" unmountOnExit>
             <Box sx={{ py: 2, px: 4 }}>
-              <Typography variant="caption" color="text.secondary" gutterBottom display="block">
+              <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption" gutterBottom>
                 Cron: <strong>{p.cron}</strong> · Target: <strong>{p.target}</strong>
               </Typography>
               <Table size="small">
@@ -787,7 +785,7 @@ const PipelineRow: React.FC<PipelineRowProps> = ({ pipeline: p, onTrigger, onVie
                   {p.recent_runs.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell>
-                        <Typography variant="caption" color="text.secondary">#{r.id}</Typography>
+                        <Typography sx={{ color: 'text.secondary' }} variant="caption">#{r.id}</Typography>
                       </TableCell>
                       <TableCell>
                         <Chip
@@ -811,14 +809,13 @@ const PipelineRow: React.FC<PipelineRowProps> = ({ pipeline: p, onTrigger, onVie
                           <Tooltip title={r.error} arrow>
                             <Typography
                               variant="caption"
-                              color="error.main"
-                              sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', maxWidth: 260 }}
+                              sx={{ color: 'error.main', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', maxWidth: 260 }}
                             >
                               {r.error}
                             </Typography>
                           </Tooltip>
                         ) : (
-                          <Typography variant="caption" color="text.disabled">—</Typography>
+                          <Typography sx={{ color: 'text.disabled' }} variant="caption">—</Typography>
                         )}
                       </TableCell>
                       <TableCell padding="none">

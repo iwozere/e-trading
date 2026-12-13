@@ -12,11 +12,11 @@ const ConfigBuilderPage: React.FC = () => {
   return (
     <Box sx={{ p: 3 }}>
       <TelegramBreadcrumbs />
-      <Box mb={3}>
+      <Box sx={{ mb: 3 }}>
         <Typography variant="h4" gutterBottom>
           Static Page Builder
         </Typography>
-        <Typography variant="body1" color="text.secondary">
+        <Typography sx={{ color: 'text.secondary' }} variant="body1">
           Visually construct complex alert and schedule configurations for the Telegram bot.
         </Typography>
       </Box>

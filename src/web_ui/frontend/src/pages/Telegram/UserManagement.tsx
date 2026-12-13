@@ -125,11 +125,11 @@ const UserManagement: React.FC = () => {
   return (
     <Box sx={{ p: 3 }}>
       <TelegramBreadcrumbs />
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4">
           User Management
         </Typography>
-        <Box display="flex" gap={2} alignItems="center">
+        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
           <FormControl size="small" sx={{ minWidth: 120 }}>
             <InputLabel>Filter</InputLabel>
             <Select
@@ -157,7 +157,7 @@ const UserManagement: React.FC = () => {
       {isLoading ? (
         <Card>
           <CardContent>
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
               <CircularProgress />
               <Typography variant="body1" sx={{ ml: 2 }}>
                 Loading users...
@@ -184,7 +184,7 @@ const UserManagement: React.FC = () => {
                   {users.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={6} align="center">
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography sx={{ color: 'text.secondary' }} variant="body2">
                           No users found
                         </Typography>
                       </TableCell>
@@ -204,7 +204,7 @@ const UserManagement: React.FC = () => {
                         </TableCell>
                         <TableCell>{user.language}</TableCell>
                         <TableCell align="center">
-                          <Box display="flex" gap={1} justifyContent="center">
+                          <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
                             {!user.verified && (
                               <Tooltip title="Verify User">
                                 <IconButton

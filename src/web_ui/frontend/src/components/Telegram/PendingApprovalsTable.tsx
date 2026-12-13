@@ -80,7 +80,7 @@ const PendingApprovalsTable: React.FC = () => {
   return (
     <Card>
       <CardContent>
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
           <Typography variant="h6">
             Pending Approvals
           </Typography>
@@ -99,21 +99,21 @@ const PendingApprovalsTable: React.FC = () => {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           sx={{ mb: 2 }}
-          InputProps={{
+          slotProps={{ input: {
             startAdornment: (
               <InputAdornment position="start">
                 <SearchIcon fontSize="small" />
               </InputAdornment>
             ),
-          }}
+          } }}
         />
 
         {isLoading ? (
-          <Box display="flex" justifyContent="center" py={4}>
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
             <CircularProgress size={32} />
           </Box>
         ) : filteredUsers.length === 0 ? (
-          <Box py={4} textAlign="center">
+          <Box sx={{ py: 4, textAlign: 'center' }}>
             <Typography variant="body2" color="textSecondary">
               {searchQuery ? 'No matching users found' : 'No pending approvals'}
             </Typography>
@@ -141,12 +141,12 @@ const PendingApprovalsTable: React.FC = () => {
                     }}
                   >
                     <TableCell>
-                      <Typography variant="body2" fontFamily="monospace">
+                      <Typography sx={{ fontFamily: 'monospace' }} variant="body2">
                         {user.telegram_user_id}
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      <Box display="flex" alignItems="center">
+                      <Box sx={{ display: 'flex', alignItems: 'center' }}>
                         <EmailIcon fontSize="small" sx={{ mr: 0.5, color: 'text.secondary' }} />
                         <Typography variant="body2">
                           {user.email || '-'}
@@ -172,7 +172,7 @@ const PendingApprovalsTable: React.FC = () => {
                       </Typography>
                     </TableCell>
                     <TableCell align="right">
-                      <Box display="flex" justifyContent="flex-end" gap={1}>
+                      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
                         <Tooltip title="Approve user">
                           <IconButton
                             size="small"

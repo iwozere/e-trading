@@ -146,10 +146,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               </ListItemIcon>
               <ListItemText 
                 primary={item.text} 
-                primaryTypographyProps={{ 
+                slotProps={{ primary: { sx: {
                   fontSize: '0.9rem', 
                   fontWeight: location.pathname === item.path ? 600 : 400 
-                }} 
+                } } }} 
               />
             </ListItemButton>
           </ListItem>
@@ -208,10 +208,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                     </ListItemIcon>
                     <ListItemText 
                       primary={item.text} 
-                      primaryTypographyProps={{ 
+                      slotProps={{ primary: { sx: {
                         fontSize: '0.85rem', 
                         fontWeight: location.pathname === item.path ? 600 : 400 
-                      }} 
+                      } } }} 
                     />
                   </ListItemButton>
                 </ListItem>
@@ -224,10 +224,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       {/* Version label (static, baked in at build time) */}
       <Box sx={{ mt: 'auto', p: 2 }}>
         <Divider sx={{ mb: 1 }} />
-        <Typography variant="caption" color="text.secondary" noWrap display="block">
+        <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption" noWrap>
           v{APP_VERSION}
         </Typography>
-        <Typography variant="caption" color="text.secondary" noWrap display="block">
+        <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption" noWrap>
           build {BUILD_DATE}
         </Typography>
       </Box>

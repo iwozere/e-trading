@@ -125,11 +125,11 @@ const theme = createTheme({
         root: {
           borderRadius: 8,
           padding: '8px 16px',
-        },
-        containedPrimary: {
-          boxShadow: '0 0 15px rgba(0, 229, 255, 0.3)',
-          '&:hover': {
-            boxShadow: '0 0 25px rgba(0, 229, 255, 0.5)',
+          '&.MuiButton-contained.MuiButton-colorPrimary': {
+            boxShadow: '0 0 15px rgba(0, 229, 255, 0.3)',
+            '&:hover': {
+              boxShadow: '0 0 25px rgba(0, 229, 255, 0.5)',
+            },
           },
         },
       },

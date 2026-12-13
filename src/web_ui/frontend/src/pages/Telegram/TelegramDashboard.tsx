@@ -65,7 +65,7 @@ const TelegramDashboard: React.FC = () => {
   return (
     <Box sx={{ p: 3 }}>
       <TelegramBreadcrumbs />
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4" gutterBottom>
           Telegram Bot Dashboard
         </Typography>
@@ -77,7 +77,7 @@ const TelegramDashboard: React.FC = () => {
       </Box>
       
       {isLoading ? (
-        <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
           <CircularProgress />
           <Typography variant="body1" sx={{ ml: 2 }}>
             Loading dashboard...
@@ -86,21 +86,21 @@ const TelegramDashboard: React.FC = () => {
       ) : (
         <Grid container spacing={3}>
           {/* User Statistics */}
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card>
               <CardContent>
-                <Box display="flex" alignItems="center" mb={2}>
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                   <PeopleIcon color="primary" sx={{ mr: 1 }} />
                   <Typography variant="h6">Users</Typography>
                 </Box>
                 <Typography variant="h4" color="primary">
                   {totalUsers}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography sx={{ color: 'text.secondary' }} variant="body2">
                   Total registered users
                 </Typography>
-                <Box mt={1}>
-                  <Typography variant="caption" color="text.secondary">
+                <Box sx={{ mt: 1 }}>
+                  <Typography sx={{ color: 'text.secondary' }} variant="caption">
                     Approval Rate: {approvalRate}%
                   </Typography>
                   <LinearProgress 
@@ -114,17 +114,17 @@ const TelegramDashboard: React.FC = () => {
           </Grid>
 
           {/* Alert Statistics */}
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card>
               <CardContent>
-                <Box display="flex" alignItems="center" mb={2}>
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                   <AlertIcon color="warning" sx={{ mr: 1 }} />
                   <Typography variant="h6">Alerts</Typography>
                 </Box>
-                <Typography variant="h4" color="warning.main">
+                <Typography sx={{ color: 'warning.main' }} variant="h4">
                   {activeAlerts}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography sx={{ color: 'text.secondary' }} variant="body2">
                   Active alerts
                 </Typography>
               </CardContent>
@@ -132,17 +132,17 @@ const TelegramDashboard: React.FC = () => {
           </Grid>
 
           {/* Schedule Statistics */}
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card>
               <CardContent>
-                <Box display="flex" alignItems="center" mb={2}>
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                   <ScheduleIcon color="info" sx={{ mr: 1 }} />
                   <Typography variant="h6">Schedules</Typography>
                 </Box>
-                <Typography variant="h4" color="info.main">
+                <Typography sx={{ color: 'info.main' }} variant="h4">
                   {activeSchedules}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography sx={{ color: 'text.secondary' }} variant="body2">
                   Active schedules
                 </Typography>
               </CardContent>
@@ -150,17 +150,17 @@ const TelegramDashboard: React.FC = () => {
           </Grid>
 
           {/* Command Statistics */}
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card>
               <CardContent>
-                <Box display="flex" alignItems="center" mb={2}>
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                   <StatsIcon color="success" sx={{ mr: 1 }} />
                   <Typography variant="h6">Commands</Typography>
                 </Box>
-                <Typography variant="h4" color="success.main">
+                <Typography sx={{ color: 'success.main' }} variant="h4">
                   {commandsToday}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography sx={{ color: 'text.secondary' }} variant="body2">
                   Commands today
                 </Typography>
               </CardContent>
@@ -168,13 +168,13 @@ const TelegramDashboard: React.FC = () => {
           </Grid>
 
           {/* Quick Actions */}
-          <Grid item xs={12}>
+          <Grid size={12}>
             <Card>
               <CardContent>
                 <Typography variant="h6" gutterBottom>
                   Quick Actions
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography sx={{ color: 'text.secondary' }} variant="body2">
                   Use the navigation menu to manage users, alerts, schedules, and view audit logs.
                 </Typography>
               </CardContent>

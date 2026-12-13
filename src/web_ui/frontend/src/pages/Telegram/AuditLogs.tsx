@@ -82,7 +82,7 @@ const AuditLogs: React.FC = () => {
   return (
     <Box sx={{ p: 3 }}>
       <TelegramBreadcrumbs />
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4">
           Audit Logs
         </Typography>
@@ -103,7 +103,7 @@ const AuditLogs: React.FC = () => {
             Filters
           </Typography>
           <Grid container spacing={2}>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
                 size="small"
@@ -113,7 +113,7 @@ const AuditLogs: React.FC = () => {
                 placeholder="Filter by user ID"
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
                 size="small"
@@ -123,7 +123,7 @@ const AuditLogs: React.FC = () => {
                 placeholder="Filter by command"
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <FormControl fullWidth size="small">
                 <InputLabel>Status</InputLabel>
                 <Select
@@ -137,7 +137,7 @@ const AuditLogs: React.FC = () => {
                 </Select>
               </FormControl>
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <Button
                 fullWidth
                 variant="contained"
@@ -155,7 +155,7 @@ const AuditLogs: React.FC = () => {
       {isLoading ? (
         <Card>
           <CardContent>
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
               <CircularProgress />
               <Typography variant="body1" sx={{ ml: 2 }}>
                 Loading audit logs...
@@ -183,7 +183,7 @@ const AuditLogs: React.FC = () => {
                   {logs.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={7} align="center">
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography sx={{ color: 'text.secondary' }} variant="body2">
                           No audit logs found
                         </Typography>
                       </TableCell>

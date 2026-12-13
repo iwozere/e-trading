@@ -121,10 +121,10 @@ const StatCard: React.FC<StatCardProps> = ({
       onClick={onClick}
     >
       <CardContent>
-        <Box display="flex" justifyContent="space-between" alignItems="flex-start">
-          <Box flex={1}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Box sx={{ flex: 1 }}>
             {/* Title and Icon */}
-            <Box display="flex" alignItems="center" mb={1}>
+            <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
               {icon && (
                 <Box
                   sx={{
@@ -137,10 +137,9 @@ const StatCard: React.FC<StatCardProps> = ({
                   {icon}
                 </Box>
               )}
-              <Typography
+              <Typography sx={{ fontWeight: 500 }}
                 color="textSecondary"
                 variant="body2"
-                fontWeight={500}
               >
                 {title}
               </Typography>

@@ -57,10 +57,10 @@ const Administration: React.FC = () => {
 
       <Grid container spacing={3}>
         {/* Core System Health */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
-              <Typography variant="h6" gutterBottom display="flex" alignItems="center">
+              <Typography sx={{ display: 'flex', alignItems: 'center' }} variant="h6" gutterBottom>
                 <ComputerIcon sx={{ mr: 1 }} /> Core System Health
               </Typography>
               <Divider sx={{ mb: 2 }} />
@@ -91,17 +91,17 @@ const Administration: React.FC = () => {
                   )}
                 </List>
               ) : (
-                <Typography color="text.secondary">Data unavailable</Typography>
+                <Typography sx={{ color: 'text.secondary' }}>Data unavailable</Typography>
               )}
             </CardContent>
           </Card>
         </Grid>
 
         {/* Channels Health */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
-              <Typography variant="h6" gutterBottom display="flex" alignItems="center">
+              <Typography sx={{ display: 'flex', alignItems: 'center' }} variant="h6" gutterBottom>
                 <NotificationsIcon sx={{ mr: 1 }} /> Notification Channels
               </Typography>
               <Divider sx={{ mb: 2 }} />
@@ -118,7 +118,7 @@ const Administration: React.FC = () => {
                   ))}
                 </List>
               ) : (
-                <Typography color="text.secondary">Data unavailable</Typography>
+                <Typography sx={{ color: 'text.secondary' }}>Data unavailable</Typography>
               )}
             </CardContent>
           </Card>

@@ -87,7 +87,7 @@ const BroadcastCenter: React.FC = () => {
 
       <Grid container spacing={3}>
         {/* Send Broadcast Section */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
               <Typography variant="h6" gutterBottom>
@@ -105,8 +105,8 @@ const BroadcastCenter: React.FC = () => {
                   disabled={sendBroadcastMutation.isPending}
                 />
               </Box>
-              <Box display="flex" justifyContent="space-between" alignItems="center">
-                <Typography variant="caption" color="text.secondary">
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Typography sx={{ color: 'text.secondary' }} variant="caption">
                   {message.length} characters
                 </Typography>
                 <Button
@@ -122,7 +122,7 @@ const BroadcastCenter: React.FC = () => {
               {sendBroadcastMutation.isPending && (
                 <Box sx={{ mt: 2 }}>
                   <LinearProgress />
-                  <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', mt: 1 }}>
                     Sending broadcast message...
                   </Typography>
                 </Box>
@@ -144,29 +144,29 @@ const BroadcastCenter: React.FC = () => {
         </Grid>
 
         {/* Broadcast Statistics */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
               <Typography variant="h6" gutterBottom>
                 Broadcast Statistics
               </Typography>
               <Grid container spacing={2}>
-                <Grid item xs={6}>
-                  <Box textAlign="center">
+                <Grid size={6}>
+                  <Box sx={{ textAlign: 'center' }}>
                     <Typography variant="h4" color="primary">
                       {broadcasts.length}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography sx={{ color: 'text.secondary' }} variant="caption">
                       Total Broadcasts
                     </Typography>
                   </Box>
                 </Grid>
-                <Grid item xs={6}>
-                  <Box textAlign="center">
-                    <Typography variant="h4" color="success.main">
+                <Grid size={6}>
+                  <Box sx={{ textAlign: 'center' }}>
+                    <Typography sx={{ color: 'success.main' }} variant="h4">
                       {broadcasts.filter((b: any) => b.delivery_status === 'completed').length}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography sx={{ color: 'text.secondary' }} variant="caption">
                       Successful
                     </Typography>
                   </Box>
@@ -177,10 +177,10 @@ const BroadcastCenter: React.FC = () => {
         </Grid>
 
         {/* Broadcast History */}
-        <Grid item xs={12}>
+        <Grid size={12}>
           <Card>
             <CardContent>
-              <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                 <Typography variant="h6">
                   <HistoryIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
                   Broadcast History
@@ -203,7 +203,7 @@ const BroadcastCenter: React.FC = () => {
               )}
 
               {historyLoading ? (
-                <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+                <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
                   <CircularProgress />
                   <Typography variant="body1" sx={{ ml: 2 }}>
                     Loading broadcast history...
@@ -226,7 +226,7 @@ const BroadcastCenter: React.FC = () => {
                       {broadcasts.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={6} align="center">
-                            <Typography variant="body2" color="text.secondary">
+                            <Typography sx={{ color: 'text.secondary' }} variant="body2">
                               No broadcasts found
                             </Typography>
                           </TableCell>

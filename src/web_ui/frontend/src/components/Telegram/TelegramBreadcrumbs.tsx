@@ -63,8 +63,7 @@ const TelegramBreadcrumbs: React.FC = () => {
           return (
             <Typography
               key={item.label}
-              color="text.primary"
-              sx={{ display: 'flex', alignItems: 'center' }}
+              sx={{ color: 'text.primary', display: 'flex', alignItems: 'center' }}
             >
               {item.icon}
               {item.label}

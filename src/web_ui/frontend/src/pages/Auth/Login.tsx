@@ -201,7 +201,7 @@ const Login: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={loading}
-                  InputProps={{
+                  slotProps={{ input: {
                     endAdornment: (
                       <InputAdornment position="end">
                         <IconButton
@@ -213,7 +213,7 @@ const Login: React.FC = () => {
                         </IconButton>
                       </InputAdornment>
                     ),
-                  }}
+                  } }}
                 />
                 
                 <Button
@@ -335,7 +335,7 @@ const Login: React.FC = () => {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   disabled={loading}
-                  InputProps={{
+                  slotProps={{ input: {
                     endAdornment: (
                       <InputAdornment position="end">
                         <IconButton
@@ -347,7 +347,7 @@ const Login: React.FC = () => {
                         </IconButton>
                       </InputAdornment>
                     ),
-                  }}
+                  } }}
                 />
 
                 <TextField

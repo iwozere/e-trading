@@ -103,11 +103,11 @@ const ScheduleManagement: React.FC = () => {
   return (
     <Box sx={{ p: 3 }}>
       <TelegramBreadcrumbs />
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4">
           Schedule Management
         </Typography>
-        <Box display="flex" gap={2} alignItems="center">
+        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
           <Button 
             variant="contained" 
             startIcon={<AddIcon />}
@@ -141,7 +141,7 @@ const ScheduleManagement: React.FC = () => {
       {isLoading ? (
         <Card>
           <CardContent>
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
               <CircularProgress />
               <Typography variant="body1" sx={{ ml: 2 }}>
                 Loading schedules...
@@ -170,7 +170,7 @@ const ScheduleManagement: React.FC = () => {
                   {schedules.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} align="center">
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography sx={{ color: 'text.secondary' }} variant="body2">
                           No schedules found
                         </Typography>
                       </TableCell>
@@ -196,7 +196,7 @@ const ScheduleManagement: React.FC = () => {
                           {schedule.created ? new Date(schedule.created).toLocaleDateString() : 'N/A'}
                         </TableCell>
                         <TableCell align="center">
-                          <Box display="flex" gap={1} justifyContent="center">
+                          <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
                             <Tooltip title={schedule.active ? "Deactivate" : "Activate"}>
                               <IconButton
                                 size="small"

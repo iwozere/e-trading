@@ -213,7 +213,7 @@ const Strategies: React.FC = () => {
         </Box>
         <Grid container spacing={4}>
           {[1, 2, 3, 4, 5, 6].map(i => (
-            <Grid item xs={12} sm={6} md={4} key={i}>
+            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={i}>
               <Skeleton variant="rectangular" height={220} sx={{ borderRadius: 3 }} />
             </Grid>
           ))}
@@ -236,7 +236,7 @@ const Strategies: React.FC = () => {
           <Typography variant="h4" sx={{ fontWeight: 800, mb: 1, fontFamily: 'Outfit' }}>
             Active Fleet
           </Typography>
-          <Typography variant="body1" color="text.secondary">
+          <Typography sx={{ color: 'text.secondary' }} variant="body1">
             Command and control your trading strategies
           </Typography>
         </Box>
@@ -259,7 +259,7 @@ const Strategies: React.FC = () => {
       <Grid container spacing={4}>
         <AnimatePresence>
           {strategies.map((strategy) => (
-            <Grid item xs={12} sm={6} md={4} key={strategy.instance_id} component={motion.div} variants={itemVariants} layout>
+            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={strategy.instance_id} component={motion.div} variants={itemVariants} layout>
               <Card sx={{ 
                   height: '100%', 
                   position: 'relative', 
@@ -311,12 +311,12 @@ const Strategies: React.FC = () => {
                   </Box>
 
                   <Grid container spacing={2} sx={{ mb: 3 }}>
-                      <Grid item xs={6}>
-                          <Typography variant="caption" color="text.secondary" display="block">UPTIME</Typography>
+                      <Grid size={6}>
+                          <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption">UPTIME</Typography>
                           <Typography variant="body2" sx={{ fontWeight: 700 }}>{formatUptime(strategy.uptime_seconds)}</Typography>
                       </Grid>
-                      <Grid item xs={6}>
-                          <Typography variant="caption" color="text.secondary" display="block">INSTABILITY</Typography>
+                      <Grid size={6}>
+                          <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption">INSTABILITY</Typography>
                           <Typography variant="body2" sx={{ fontWeight: 700, color: strategy.error_count > 0 ? 'error.main' : 'text.primary' }}>
                               {strategy.error_count} Errors
                           </Typography>
@@ -364,14 +364,14 @@ const Strategies: React.FC = () => {
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
         onClose={handleMenuClose}
-        PaperProps={{
+        slotProps={{ paper: {
             sx: { 
                 bgcolor: 'rgba(26, 29, 58, 0.9)', 
                 backdropFilter: 'blur(10px)',
                 border: '1px solid rgba(255,255,255,0.1)',
                 minWidth: 150
             }
-        }}
+        } }}
       >
         <MenuItem onClick={() => selectedStrategy && handleEdit(selectedStrategy)}>
           <Edit sx={{ mr: 1.5, fontSize: '1.2rem' }} />
@@ -384,7 +384,7 @@ const Strategies: React.FC = () => {
       </Menu>
 
       {/* Dialogs with Premium Styling */}
-      <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)} PaperProps={{ sx: { borderRadius: 3, p: 1 } }}>
+      <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)} slotProps={{ paper: { sx: { borderRadius: 3, p: 1 } } }}>
         <DialogTitle sx={{ fontWeight: 800 }}>Purge Strategy Unit?</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -397,7 +397,7 @@ const Strategies: React.FC = () => {
         </DialogActions>
       </Dialog>
 
-      <Dialog open={liveConfirmDialogOpen} onClose={() => setLiveConfirmDialogOpen(false)} PaperProps={{ sx: { borderRadius: 3, p: 1, border: '1px solid #ed6c02' } }}>
+      <Dialog open={liveConfirmDialogOpen} onClose={() => setLiveConfirmDialogOpen(false)} slotProps={{ paper: { sx: { borderRadius: 3, p: 1, border: '1px solid #ed6c02' } } }}>
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', fontWeight: 800, color: 'warning.main' }}>
             <Warning sx={{ mr: 1 }} /> LIVE IGNITION WARNING
         </DialogTitle>

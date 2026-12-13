@@ -94,7 +94,7 @@ export const rearmConfigSchema = z.object({
 export const scheduleConfigSchema = z.object({
   report_type: z.enum(['portfolio', 'alerts', 'screener']),
   symbols: z.array(symbolSchema).optional(),
-  parameters: z.record(z.any()).optional()
+  parameters: z.record(z.string(), z.any()).optional()
 });
 
 // ============================================================================
@@ -358,7 +358,7 @@ export function validateData<T>(schema: z.ZodSchema<T>, data: unknown): { succes
  * Formats validation errors for display
  */
 export function formatValidationErrors(errors: z.ZodError): string[] {
-  return errors.errors.map(error => {
+  return errors.issues.map(error => {
     const path = error.path.join('.');
     return path ? `${path}: ${error.message}` : error.message;
   });

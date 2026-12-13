@@ -71,7 +71,7 @@ const TelegramRouteGuard: React.FC<TelegramRouteGuardProps> = ({
   // Check if user has required permission
   if (!hasPermission(requiredPermission)) {
     return (
-      <Box p={3}>
+      <Box sx={{ p: 3 }}>
         <Card>
           <CardContent>
             <Alert severity="warning">

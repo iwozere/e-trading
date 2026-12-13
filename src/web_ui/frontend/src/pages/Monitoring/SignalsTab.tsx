@@ -118,7 +118,7 @@ const BookChart: React.FC<{ source: string; benchmark: string }> = ({ source, be
         <CartesianGrid strokeDasharray="3 3" />
         <XAxis dataKey="date" minTickGap={40} />
         <YAxis domain={['auto', 'auto']} tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} />
-        <ChartTooltip formatter={(v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 0 })} />
+        <ChartTooltip formatter={(v) => Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })} />
         <Legend />
         <Line type="monotone" dataKey="nav" name={`${source} book`} dot={false} strokeWidth={2} stroke="#1976d2" />
         <Line type="monotone" dataKey="benchmark_nav" name={`100% ${benchmark}`} dot={false} stroke="#9e9e9e" />
@@ -209,7 +209,7 @@ const SignalsTab: React.FC = () => {
 
   return (
     <Stack spacing={2}>
-      <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
+      <Stack sx={{ alignItems: 'center', flexWrap: 'wrap' }} direction="row" spacing={2}>
         <ToggleButtonGroup size="small" exclusive value={benchmark} onChange={(_e, v) => v && setBenchmark(v)}>
           {BENCHMARKS.map((b) => (
             <ToggleButton key={b} value={b}>vs {b.toUpperCase()}</ToggleButton>
@@ -220,7 +220,7 @@ const SignalsTab: React.FC = () => {
             <ToggleButton key={h} value={h}>{h}d</ToggleButton>
           ))}
         </ToggleButtonGroup>
-        <Typography variant="body2" color="text.secondary">
+        <Typography sx={{ color: 'text.secondary' }} variant="body2">
           Entry at the next session's open, exit at the close {horizon} sessions later; excess return is after the stream's
           round-trip cost. t = Newey-West t-stat of daily cohort means (|t| ≥ 2 ≈ significant).
         </Typography>
@@ -280,7 +280,7 @@ const SignalsTab: React.FC = () => {
           </TableBody>
         </Table>
       </TableContainer>
-      <Typography variant="caption" color="text.secondary">
+      <Typography sx={{ color: 'text.secondary' }} variant="caption">
         Book: $200k start in VT, $2,000 per signal at the next open (best rank first), max 40 open positions, sold after the
         stream's holding period, cash back into VT. Sub-streams (e.g. p17_tier_ab) have no book of their own. Click a row for details.
       </Typography>

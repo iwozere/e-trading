@@ -27,7 +27,7 @@ const BollingerBandsForm: React.FC<FormComponentProps> = ({ params, onChange }) 
   };
 
   return (
-    <Box display="flex" gap={2} alignItems="center">
+    <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
       <TextField
         select
         label="Signal Type"
@@ -54,7 +54,7 @@ const BollingerBandsForm: React.FC<FormComponentProps> = ({ params, onChange }) 
         label="Dev Up"
         type="number"
         size="small"
-        inputProps={{ step: 0.1 }}
+        slotProps={{ htmlInput: { step: 0.1 } }}
         value={params.dev_up || 2.0}
         onChange={e => handleChange('dev_up', parseFloat(e.target.value) || 2.0)}
         sx={{ minWidth: 80 }}
@@ -64,7 +64,7 @@ const BollingerBandsForm: React.FC<FormComponentProps> = ({ params, onChange }) 
         label="Dev Down"
         type="number"
         size="small"
-        inputProps={{ step: 0.1 }}
+        slotProps={{ htmlInput: { step: 0.1 } }}
         value={params.dev_down || 2.0}
         onChange={e => handleChange('dev_down', parseFloat(e.target.value) || 2.0)}
         sx={{ minWidth: 80 }}

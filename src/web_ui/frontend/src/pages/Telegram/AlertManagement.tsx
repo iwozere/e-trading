@@ -117,11 +117,11 @@ const AlertManagement: React.FC = () => {
   return (
     <Box sx={{ p: 3 }}>
       <TelegramBreadcrumbs />
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4">
           Alert Management
         </Typography>
-        <Box display="flex" gap={2} alignItems="center">
+        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
           <Button 
             variant="contained" 
             startIcon={<AddIcon />}
@@ -155,7 +155,7 @@ const AlertManagement: React.FC = () => {
       {isLoading ? (
         <Card>
           <CardContent>
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
               <CircularProgress />
               <Typography variant="body1" sx={{ ml: 2 }}>
                 Loading alerts...
@@ -184,7 +184,7 @@ const AlertManagement: React.FC = () => {
                   {alerts.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} align="center">
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography sx={{ color: 'text.secondary' }} variant="body2">
                           No alerts found
                         </Typography>
                       </TableCell>
@@ -206,7 +206,7 @@ const AlertManagement: React.FC = () => {
                           {alert.created ? new Date(alert.created).toLocaleDateString() : 'N/A'}
                         </TableCell>
                         <TableCell align="center">
-                          <Box display="flex" gap={1} justifyContent="center">
+                          <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
                             <Tooltip title={alert.active ? "Deactivate" : "Activate"}>
                               <IconButton
                                 size="small"
