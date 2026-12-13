@@ -41,6 +41,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from src.config.http_contact import contact_user_agent
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.data.utils.atomic_write import atomic_to_csv, atomic_write_bytes
 from src.notification.logger import setup_logger
@@ -159,7 +160,7 @@ class EdgarDownloader(BaseDataDownloader):
     def __init__(
         self,
         cache_dir: Union[str, Path] | None = None,
-        user_agent: str = "e-trading-research akossyrev@gmail.com",
+        user_agent: str | None = None,
     ):
         """
         Initialize the EDGAR downloader.
@@ -169,6 +170,7 @@ class EdgarDownloader(BaseDataDownloader):
                        EDGAR files are stored under <cache_dir>/edgar/.
             user_agent: Value for the HTTP User-Agent header.
                         SEC requires a descriptive string with a contact e-mail.
+                        Defaults to the app name plus HTTP_CONTACT_EMAIL.
         """
         super().__init__()
         root = Path(cache_dir) if cache_dir else Path(DATA_CACHE_DIR)
@@ -185,7 +187,7 @@ class EdgarDownloader(BaseDataDownloader):
         self._8k_index_dir = self._8k_dir / "index"
         self._full_index_dir = self._edgar_dir / "full-index"
         self._session = requests.Session()
-        self._session.headers.update({"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"})
+        self._session.headers.update({"User-Agent": user_agent or contact_user_agent(), "Accept-Encoding": "gzip, deflate"})
         self._last_request_time: float = 0.0
 
     def _throttle(self) -> None:
@@ -2232,7 +2234,7 @@ if __name__ == "__main__":
     p_8k.add_argument("--since", type=str, default=None, help="ISO date filter, e.g. 2024-01-01")
 
     parser.add_argument("--cache-dir", type=str, default=None, help=f"Cache root (default: {DATA_CACHE_DIR})")
-    parser.add_argument("--user-agent", type=str, default="e-trading-research akossyrev@gmail.com")
+    parser.add_argument("--user-agent", type=str, default=None, help="Default: app name plus HTTP_CONTACT_EMAIL")
 
     args = parser.parse_args()
     dl = EdgarDownloader(cache_dir=args.cache_dir, user_agent=args.user_agent)

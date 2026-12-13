@@ -9,6 +9,8 @@ for why each of these choices was made.
 import os
 from pathlib import Path
 
+from src.config.http_contact import contact_user_agent
+
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 
 try:
@@ -27,9 +29,8 @@ RAW_ZONE_ROOT = DATA_CACHE_PATH / "p22" / "raw"
 # ---------------------------------------------------------------------------
 # SEC EDGAR (spec §2.1)
 # ---------------------------------------------------------------------------
-# EdgarDownloader's own default already satisfies the "{AppName} {contact-email}"
-# User-Agent requirement — reused as-is rather than duplicating the string here.
-EDGAR_USER_AGENT = "e-trading-research akossyrev@gmail.com"
+# "{AppName} {contact-email}" as SEC requires; the e-mail comes from HTTP_CONTACT_EMAIL.
+EDGAR_USER_AGENT = contact_user_agent()
 EDGAR_RATE_LIMIT_RPS: int = 10  # hard SEC cap; EdgarDownloader enforces this internally
 
 # ---------------------------------------------------------------------------

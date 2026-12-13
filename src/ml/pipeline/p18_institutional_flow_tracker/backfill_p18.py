@@ -34,6 +34,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from src.config.http_contact import contact_user_agent
 from src.data.downloader.edgar_downloader import EdgarDownloader
 from src.ml.pipeline.p18_institutional_flow_tracker.config import P18Config
 from src.ml.pipeline.p18_institutional_flow_tracker.pipeline import InstitutionalFlowPipeline
@@ -139,7 +140,7 @@ def main() -> int:
     session = requests.Session()
     session.headers.update(
         {
-            "User-Agent": "research alkotrader@gmail.com",
+            "User-Agent": contact_user_agent(),
             "Accept-Encoding": "gzip, deflate",
         }
     )

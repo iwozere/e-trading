@@ -106,7 +106,7 @@ Recorded here rather than resolved, since it interacts with the still-open vendo
 | Form 4 insider transactions (all codes) | `EdgarDownloader.download_form4_filings` + `_parse_form4_xml` | Reuse for Block F |
 | Schedule 13D/13G | `EdgarDownloader.download_13dg_filings` | Uses quarterly `form.idx` full-index (EFTS does not index 13D/G) — same technique needed for §2.6.2 in M5 |
 | Form 10/10-12B (spin-offs) | `EdgarDownloader.download_form10_filings` | Not needed by P22, noted for completeness |
-| Default User-Agent | `EdgarDownloader(user_agent="e-trading-research akossyrev@gmail.com")` | Already satisfies §2.1's `"{AppName} {contact-email}"` requirement — reused as-is, no new config needed |
+| Default User-Agent | `src.config.http_contact.contact_user_agent()` | `"{AppName} {contact-email}"` per §2.1; e-mail from `HTTP_CONTACT_EMAIL` |
 | **SC 14D9 / DEFM14A / S-4** (§2.5 deal labels) | **Not present** — net new | EFTS indexes these as ordinary filing types (unlike 13D/G), so this is an incremental `EdgarDownloader` method using the *existing* `efts_filings_search` machinery, not a new fetch layer. **Scoped to M6**, not M1. |
 
 **P18 (`p18_institutional_flow_tracker`)** already calls `EdgarDownloader` for 13F/13D-G but persists only to filesystem CSV caches — it has no DB tables. P22 cannot reuse P18's *storage*, only the *downloader calls*; P22's own bitemporal tables are the persistence layer (§3.2).

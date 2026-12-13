@@ -18,6 +18,7 @@ import requests
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.config.http_contact import contact_user_agent
 from src.data.db.services.kestrel_service import KestrelService as _KestrelService
 from src.ml.pipeline.p20_kestrel.config import DATA_CACHE_PATH, HAIKU_MODEL, RESULTS_DIR
 
@@ -83,7 +84,7 @@ def _fetch_filing_body(filing: Dict[str, Any]) -> str | None:
         return None
     try:
         url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession}/{primary_doc}"
-        resp = requests.get(url, timeout=15, headers={"User-Agent": "KestrelBot akossyrev@gmail.com"})
+        resp = requests.get(url, timeout=15, headers={"User-Agent": contact_user_agent("KestrelBot")})
         if resp.ok:
             return resp.text[:50_000]
         _logger.warning("EDGAR answered HTTP %d for %s / %s", resp.status_code, ticker, accession_raw)

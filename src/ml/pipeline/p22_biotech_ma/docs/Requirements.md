@@ -28,8 +28,8 @@
 
 ## External Services
 - **SEC EDGAR** (`www.sec.gov`, `data.sec.gov`, `efts.sec.gov`) — public, free. Requires a
-  descriptive `User-Agent` (already set by `EdgarDownloader`'s default:
-  `"e-trading-research akossyrev@gmail.com"`). Hard cap 10 requests/second.
+  descriptive `User-Agent` with a contact e-mail (`src.config.http_contact`, from
+  `HTTP_CONTACT_EMAIL` in `config/donotshare/.env`). Hard cap 10 requests/second.
 - **ClinicalTrials.gov API v2** (`clinicaltrials.gov/api/v2`) — public, free, no key required.
 - **openFDA** (`api.fda.gov`) — public, free. An API key raises the rate limit but is not required
   at M1 ingest volumes; add `OPENFDA_API_KEY` to `config/donotshare` if throughput becomes an issue.

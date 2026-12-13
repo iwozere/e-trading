@@ -29,6 +29,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 import requests
 
+from src.config.http_contact import contact_user_agent
 from src.data.db.services.kestrel_service import KestrelService as _KestrelService
 
 _kestrel = _KestrelService()
@@ -43,7 +44,7 @@ _logger = setup_logger(__name__)
 _JOB_NAME = "pdufa_calendar_ingest"
 
 _SEARCH_INDEX_URL = "https://www.pdufa.bio/search-index.json"
-_USER_AGENT = "e-trading-research akossyrev@gmail.com"
+_USER_AGENT = contact_user_agent()
 _REQUEST_TIMEOUT_S = 20
 
 # pdufa.bio's `y` (category) field -> sleeve_b.py's k20_catalysts event_type.

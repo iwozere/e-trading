@@ -50,6 +50,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from src.config.http_contact import contact_user_agent
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.data.utils.atomic_write import atomic_to_csv, atomic_write_bytes
 from src.notification.logger import setup_logger
@@ -230,7 +231,7 @@ class GdeltDownloader(BaseDataDownloader):
         self._session = requests.Session()
         self._session.headers.update(
             {
-                "User-Agent": "e-trading-research gdelt-downloader akossyrev@gmail.com",
+                "User-Agent": contact_user_agent("e-trading-research gdelt-downloader"),
             }
         )
         self._request_delay = request_delay
@@ -922,7 +923,7 @@ class Gdelt1Downloader(BaseDataDownloader):
         self._session = requests.Session()
         self._session.headers.update(
             {
-                "User-Agent": "e-trading-research gdelt1-downloader akossyrev@gmail.com",
+                "User-Agent": contact_user_agent("e-trading-research gdelt1-downloader"),
             }
         )
         self._request_delay = request_delay

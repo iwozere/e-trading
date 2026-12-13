@@ -40,6 +40,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from src.config.http_contact import contact_user_agent
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.data.utils.atomic_write import atomic_to_csv
 from src.notification.logger import setup_logger
@@ -103,7 +104,7 @@ class FearGreedDownloader(BaseDataDownloader):
         self._session = requests.Session()
         self._session.headers.update(
             {
-                "User-Agent": "Mozilla/5.0 (compatible; e-trading-research; akossyrev@gmail.com)",
+                "User-Agent": f"Mozilla/5.0 (compatible; {contact_user_agent('e-trading-research;')})",
             }
         )
 

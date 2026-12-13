@@ -46,13 +46,14 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 import requests
 
+from src.config.http_contact import contact_user_agent
 from src.ml.pipeline.p20_kestrel.config import DATA_CACHE_PATH
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
 
 # Wikimedia's User-Agent policy requires a contact address; generic UAs get throttled.
-USER_AGENT = "e-trading-research akossyrev@gmail.com"
+USER_AGENT = contact_user_agent()
 
 _WIKIDATA_SPARQL = "https://query.wikidata.org/sparql"
 _WIKI_API = "https://en.wikipedia.org/w/api.php"

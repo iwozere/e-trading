@@ -57,6 +57,7 @@ _KNOWN_KEYS = [
     "FINRA_API_SECRET",
     "FRED_API_KEY",
     "ANTHROPIC_API_KEY",
+    "HTTP_CONTACT_EMAIL",  # not a secret key: contact in User-Agent headers, see src.config.http_contact
 ]
 
 # ---------------------------------------------------------------------------

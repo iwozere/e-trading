@@ -83,6 +83,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from config.donotshare.donotshare import DATA_CACHE_DIR as _cache_root
+from src.config.http_contact import contact_user_agent
 from src.data.utils.atomic_write import atomic_to_csv
 from src.data.downloader.cboe_downloader import CboeDownloader
 from src.data.downloader.edgar_downloader import EdgarDownloader, EftsUnavailableError
@@ -1111,7 +1112,7 @@ def _job_p18_13f_index_seed(today: _Date) -> Dict[str, Any] | None:
     _logger.info("p18_13f_index: seeding %d Q%d index from %s", rep_year, rep_quarter, url)
 
     session = requests.Session()
-    session.headers.update({"User-Agent": "research alkotrader@gmail.com", "Accept-Encoding": "gzip, deflate"})
+    session.headers.update({"User-Agent": contact_user_agent(), "Accept-Encoding": "gzip, deflate"})
     resp = session.get(url, timeout=120)
     resp.raise_for_status()
 
