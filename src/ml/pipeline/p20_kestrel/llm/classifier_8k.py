@@ -13,6 +13,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List
 
+import requests
+
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -70,23 +72,23 @@ def _fetch_filing_body(filing: Dict[str, Any]) -> str | None:
     if cache_path.exists():
         try:
             return cache_path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+        except OSError as exc:
+            _logger.warning("Cannot read cached filing %s, trying EDGAR: %s", cache_path, exc)
 
     # Try EDGAR directly (minimal body fetch)
+    cik = filing.get("cik")
+    primary_doc = filing.get("primary_document")
+    if not cik or not accession or not primary_doc:
+        _logger.warning("Filing %s / %s has no CIK, accession number or primary document", ticker, accession_raw)
+        return None
     try:
-        import requests
-
-        cik = filing.get("cik")
-        primary_doc = filing.get("primary_document")
-        if not cik or not accession or not primary_doc:
-            return None
         url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession}/{primary_doc}"
         resp = requests.get(url, timeout=15, headers={"User-Agent": "KestrelBot akossyrev@gmail.com"})
         if resp.ok:
             return resp.text[:50_000]
-    except Exception:
-        pass
+        _logger.warning("EDGAR answered HTTP %d for %s / %s", resp.status_code, ticker, accession_raw)
+    except (requests.RequestException, ValueError) as exc:  # ValueError: CIK is not a number
+        _logger.warning("EDGAR download failed for %s / %s: %s", ticker, accession_raw, exc)
 
     return None
 
@@ -99,7 +101,7 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
         as_of_date: Date for job tracking (defaults to today).
 
     Returns:
-        Summary dict.
+        Summary dict; ``errors`` counts filings without a body as well as failed LLM calls.
     """
     target_date = as_of_date or date.today()
     _logger.info("LLM 8-K classifier for %s", target_date)
@@ -124,7 +126,8 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
             try:
                 body = _fetch_filing_body(filing)
                 if not body:
-                    _logger.debug("No body for %s / %s", ticker, accession)
+                    _logger.error("No body for %s / %s, not classified", ticker, accession)
+                    errors += 1
                     continue
 
                 text = _trim_filing_text(body)
@@ -171,7 +174,10 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
                 _logger.exception("Error classifying %s / %s", ticker, accession)
                 errors += 1
 
-        finish_job_run(_JOB_NAME, target_date, status="ok", rows_out=classified)
+        if errors and not classified:
+            finish_job_run(_JOB_NAME, target_date, status="failed", rows_out=0, error=f"all {errors} attempted filings failed")
+        else:
+            finish_job_run(_JOB_NAME, target_date, status="ok", rows_out=classified)
         return {
             "queue_size": len(queue),
             "classified": classified,
