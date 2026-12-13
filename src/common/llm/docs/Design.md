@@ -9,14 +9,15 @@ fallback for when the subscription limit is reached or the subscription ends.
 pipeline ──> ClaudeClient.complete(model, system, user, schema?)
                  │ backend auto|cli
                  ├──> ClaudeCliRunner ──> claude -p --output-format json [--json-schema]
-                 │        └─ error ──> (quota/auth/not installed: skip CLI for 1 h)
+                 │        └─ error ──> (quota/auth/not installed/can't start: skip CLI for 1 h)
                  │ backend auto (fallback) | api
                  └──> anthropic.Anthropic().messages.create (forced tool use when schema)
 ```
 
 ### Components
 - `claude_cli_runner.py`: one CLI call; parses the JSON envelope; maps failures to `LLMQuotaExhausted`,
-  `LLMAuthError` (not logged in, expired, subscription ended, binary missing), `LLMTimeout` or `LLMError`.
+  `LLMAuthError` (not logged in, expired, subscription ended, binary missing), `LLMTimeout`, `LLMUnavailable` (the OS
+  refused: working folder or binary not accessible) or `LLMError`.
 - `claude_client.py`: backend choice and fallback; returns `ClaudeResult` with `backend` so callers can account
   for cost (CLI calls cost nothing extra).
 - `check_claude.py`: manual check of both backends on the Pi.

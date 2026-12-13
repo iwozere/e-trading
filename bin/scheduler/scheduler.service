@@ -44,7 +44,12 @@ Environment="NUMBA_DISABLE_JIT=1"
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+# read-only, not true: P05 and Kestrel run the Claude CLI, which lives in ~/.local and keeps its login in ~/.claude.
+# The "-" prefix ignores paths that don't exist yet.
+ProtectHome=read-only
+ReadWritePaths=-/home/alkotrader/.claude
+ReadWritePaths=-/home/alkotrader/.claude.json
+ReadWritePaths=-/home/alkotrader/.cache/e-trading
 ReadWritePaths=/opt/apps/e-trading/logs
 ReadWritePaths=/opt/apps/e-trading/data
 ReadWritePaths=/share/data-cache

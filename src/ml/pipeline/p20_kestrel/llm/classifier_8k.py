@@ -159,6 +159,8 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
                             channel="push",
                         )
                         invalidations += 1
+                else:  # the LLM call failed (already logged) or gave no JSON
+                    errors += 1
 
             except RuntimeError as exc:
                 if "budget" in str(exc).lower():

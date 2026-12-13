@@ -12,7 +12,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pytest
 
 from src.common.llm import claude_client
-from src.common.llm.claude_cli_runner import CliResponse, LLMAuthError, LLMError, LLMQuotaExhausted, LLMTimeout
+from src.common.llm.claude_cli_runner import CliResponse, LLMAuthError, LLMError, LLMQuotaExhausted, LLMTimeout, LLMUnavailable
 from src.common.llm.claude_client import ClaudeClient, reset_cli_block
 
 
@@ -78,8 +78,8 @@ def test_timeout_does_not_block_cli() -> None:
     assert cli.calls == 2
 
 
-@pytest.mark.parametrize("error", [LLMQuotaExhausted("limit"), LLMAuthError("logged out")])
-def test_quota_or_auth_blocks_cli_for_later_calls(error: LLMError) -> None:
+@pytest.mark.parametrize("error", [LLMQuotaExhausted("limit"), LLMAuthError("logged out"), LLMUnavailable("no home")])
+def test_quota_auth_or_unavailable_blocks_cli_for_later_calls(error: LLMError) -> None:
     cli = FakeCli(errors=[error])
     client = _client(cli)
     assert client.complete(model="m", system_prompt="s", user_prompt="u").backend == "api"

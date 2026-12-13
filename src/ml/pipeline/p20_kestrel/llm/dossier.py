@@ -152,6 +152,8 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
                             "state": "candidate" if verdict in ("advance", "watch") else "rejected",
                         }
                     )
+                else:  # the LLM call failed (already logged) or gave no JSON
+                    errors += 1
 
             except RuntimeError as exc:
                 if "budget" in str(exc).lower():

@@ -15,6 +15,9 @@
 
 ## System Requirements
 - A writable `~/.cache/e-trading/claude-cli` (empty working directory for the CLI, so no `CLAUDE.md` is picked up).
+- Under systemd the service must see the home folder: `ProtectHome=read-only` plus `ReadWritePaths` for `~/.claude`,
+  `~/.claude.json` and `~/.cache/e-trading` (see `bin/scheduler/scheduler.service`). With `ProtectHome=true` the CLI
+  can't start and every call goes to the API.
 
 ## Security Requirements
 - The CLI runs with `--tools ""`, `--restricted` and `--strict-mcp-config`: it can't run commands, read files or

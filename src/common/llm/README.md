@@ -41,6 +41,8 @@ The CLI must be installed and logged in (`claude` → `/login`) **as the user th
 ```bash
 cd /opt/apps/e-trading && .venv/bin/python src/common/llm/check_claude.py
 ```
+A check from a login shell doesn't prove the scheduler can use the CLI: its systemd sandbox must allow it too (see
+[Requirements](docs/Requirements.md)).
 
 ## Related Documentation
 - [Requirements](docs/Requirements.md)

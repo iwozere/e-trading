@@ -18,12 +18,15 @@ import sys
 from datetime import date
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any, Mapping
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.ml.pipeline.p20_kestrel.config import RESULTS_DIR
-from src.notification.logger import SensitiveDataFilter
+from src.notification.logger import SensitiveDataFilter, setup_logger
+
+_logger = setup_logger(__name__)
 
 
 class _TeeStream(io.TextIOBase):
@@ -105,3 +108,19 @@ def setup_run_logging(run_date: date | None = None) -> Path:
     logging.getLogger(__name__).info("Run logging active — all output going to %s", log_file)
 
     return results_dir
+
+
+def exit_if_all_failed(result: Mapping[str, Any], ok_key: str) -> None:
+    """
+    Exit with code 1 when a batch job had errors and not one success, so the scheduler reports the run as failed.
+
+    Args:
+        result: The job's summary; must hold `ok_key` and ``errors``.
+        ok_key: Name of the success counter.
+
+    Raises:
+        SystemExit: Every attempted item failed.
+    """
+    if result["errors"] and not result[ok_key]:
+        _logger.error("All %d attempted items failed, none succeeded: %s", result["errors"], dict(result))
+        sys.exit(1)

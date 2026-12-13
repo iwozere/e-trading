@@ -197,6 +197,8 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
                     red_flags_found += len(red_flags)
                     if red_flags:
                         _logger.info("Risk diff %s: %d red flags", ticker, len(red_flags))
+                else:  # the LLM call failed (already logged) or gave no JSON
+                    errors += 1
 
             except RuntimeError as exc:
                 if "budget" in str(exc).lower():

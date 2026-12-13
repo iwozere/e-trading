@@ -6,7 +6,7 @@ The backend is chosen with ``CLAUDE_BACKEND``:
 - ``cli``: CLI only.
 - ``api``: API only (the old behaviour).
 
-After a usage-limit, login or "not installed" failure the CLI is skipped for `CLI_COOLDOWN_S` in this process, so
+After a usage-limit, login, "not installed" or "can't start" failure the CLI is skipped for `CLI_COOLDOWN_S` in this process, so
 a batch of calls doesn't wait on a CLI that will fail again.
 """
 
@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.common.llm.claude_cli_runner import ClaudeCliRunner, LLMAuthError, LLMError, LLMQuotaExhausted
+from src.common.llm.claude_cli_runner import ClaudeCliRunner, LLMAuthError, LLMError, LLMQuotaExhausted, LLMUnavailable
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
@@ -158,7 +158,7 @@ class ClaudeClient:
                     return self._complete_cli(model, system_prompt, user_prompt, schema)
                 except LLMError as exc:
                     errors.append(exc)
-                    if isinstance(exc, (LLMQuotaExhausted, LLMAuthError)):
+                    if isinstance(exc, (LLMQuotaExhausted, LLMAuthError, LLMUnavailable)):
                         _block_cli(f"{type(exc).__name__}: {exc}")
                     if self.backend == "cli":
                         raise

@@ -17,6 +17,7 @@ from src.common.llm.claude_cli_runner import (
     LLMError,
     LLMQuotaExhausted,
     LLMTimeout,
+    LLMUnavailable,
     parse_envelope,
 )
 
@@ -138,6 +139,25 @@ def test_missing_binary_is_auth_error(tmp_path: Path) -> None:
     with pytest.raises(LLMAuthError) as info:
         _runner(tmp_path, fake).run(model="m", system_prompt="s", input_text="i")
     assert info.value.code == "not_installed"
+
+
+def test_uncreatable_cwd_is_unavailable(tmp_path: Path) -> None:
+    """A sandbox that hides the home folder must give an LLMError, so the API fallback runs (2026-12-07)."""
+    blocker = tmp_path / "file"
+    blocker.write_text("", encoding="utf-8")
+    fake = FakeRun(stdout=_envelope())
+    runner = ClaudeCliRunner("claude", cwd=blocker / "cwd", runner=fake, env={})
+    with pytest.raises(LLMUnavailable) as info:
+        runner.run(model="m", system_prompt="s", input_text="i")
+    assert info.value.code == "cwd_unavailable"
+    assert fake.calls == []
+
+
+def test_unstartable_binary_is_unavailable(tmp_path: Path) -> None:
+    fake = FakeRun(exc=PermissionError(13, "Permission denied"))
+    with pytest.raises(LLMUnavailable) as info:
+        _runner(tmp_path, fake).run(model="m", system_prompt="s", input_text="i")
+    assert info.value.code == "start_failed"
 
 
 def test_parse_envelope_skips_log_lines() -> None:

@@ -19,6 +19,7 @@ fi
 # Detect current user who invoked sudo
 REAL_USER="${SUDO_USER:-$USER}"
 REAL_GROUP=$(id -gn "$REAL_USER")
+REAL_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
 
 echo "Installing for user: $REAL_USER:$REAL_GROUP"
 echo ""
@@ -124,7 +125,10 @@ Environment="DATA_CACHE_ENABLED=true"
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=read-only
+ReadWritePaths=-$REAL_HOME/.claude
+ReadWritePaths=-$REAL_HOME/.claude.json
+ReadWritePaths=-$REAL_HOME/.cache/e-trading
 ReadWritePaths=$PROJECT_DIR/logs
 ReadWritePaths=$PROJECT_DIR/data
 ReadWritePaths=$PROJECT_DIR/results

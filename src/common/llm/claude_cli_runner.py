@@ -72,6 +72,10 @@ class LLMTimeout(LLMError):
     """The CLI didn't answer in time."""
 
 
+class LLMUnavailable(LLMError):
+    """The OS refused to run the CLI here (e.g. a systemd sandbox hides the home folder); retrying won't help."""
+
+
 @dataclass(frozen=True)
 class CliResponse:
     """A successful CLI call."""
@@ -238,9 +242,13 @@ class ClaudeCliRunner:
             LLMQuotaExhausted: Usage or rate limit.
             LLMAuthError: Not logged in, login expired or subscription ended.
             LLMTimeout: No answer within `timeout_s`.
+            LLMUnavailable: The working folder can't be created or the CLI can't be started.
             LLMError: Any other failure, including a missing or non-object structured output.
         """
-        self.cwd.mkdir(parents=True, exist_ok=True)
+        try:
+            self.cwd.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise LLMUnavailable(f"can't create the claude working folder {self.cwd}: {exc}", code="cwd_unavailable") from exc
         cmd = self.command(model=model, system_prompt=system_prompt, schema=schema)
         started = time.monotonic()
         try:
@@ -249,6 +257,8 @@ class ClaudeCliRunner:
             raise LLMTimeout(f"claude didn't answer within {self.timeout_s:.0f} s", code="timeout") from exc
         except FileNotFoundError as exc:
             raise LLMAuthError(f"claude CLI not found: {self.binary[0]} (install it, log in once, or set CLAUDE_CLI_BIN)", code="not_installed") from exc
+        except OSError as exc:
+            raise LLMUnavailable(f"can't start the claude CLI {self.binary[0]}: {exc}", code="start_failed") from exc
         duration_ms = int((time.monotonic() - started) * 1000)
         envelope = parse_envelope(proc.stdout or "")
         stderr = proc.stderr or ""
