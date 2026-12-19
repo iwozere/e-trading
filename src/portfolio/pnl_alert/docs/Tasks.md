@@ -4,6 +4,7 @@
 
 ### COMPLETED FEATURES
 - [x] Package scaffolding (`__init__.py`, README, docs, config YAMLs)
+- [x] Telegram/email alert when the Flex token has expired (IBKR error 1012), shared with management + trade_ledger
 - [x] Config dataclasses + YAML loader (`config.py`)
 - [x] Position aggregator, STK-only (`position_aggregator.py`)
 - [x] Price fetcher over `DataManager.get_ohlcv` (`price_fetcher.py`)

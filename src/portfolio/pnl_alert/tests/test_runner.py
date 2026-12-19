@@ -164,3 +164,41 @@ def test_flagged_row_counted_and_sent():
     assert summary.digest_row_count == 1
     assert summary.flagged_row_count == 1
     assert summary.notification_sent is True
+
+
+def _run_with_xml_path(tmp_path: Any, dry_run: bool) -> Dict[str, Any]:
+    """Run with an XML source and include_ibkr off; return the kwargs passed to the Flex downloader."""
+    cfg = PnLAlertConfig(
+        threshold_pct=0.10,
+        channels=["telegram", "email"],
+        ibkr_xml_path=str(tmp_path / "Open_Positions.xml"),
+        include_ibkr=False,
+        recipient_id=7,
+    )
+    calls: Dict[str, Any] = {}
+
+    def _fake_download(*_args: Any, **kwargs: Any) -> None:
+        calls.update(kwargs)
+
+    with (
+        patch("src.portfolio.pnl_alert.runner.download_open_positions_xml", _fake_download),
+        patch("src.portfolio.pnl_alert.runner.load_ibkr_xml", return_value=[]),
+    ):
+        asyncio.run(run_once(cfg, dry_run=dry_run, client=_fake_client()))
+    return calls
+
+
+def test_flex_download_alerts_configured_recipient(tmp_path):
+    """A real run passes the recipient and channels so an expired token raises an alert."""
+    calls = _run_with_xml_path(tmp_path, dry_run=False)
+
+    assert calls["alert_recipient_id"] == 7
+    assert calls["alert_channels"] == ["telegram", "email"]
+    assert calls["alert_source"] == "portfolio.pnl_alert"
+
+
+def test_flex_download_dry_run_sends_no_alert(tmp_path):
+    """A dry run never alerts about an expired token."""
+    calls = _run_with_xml_path(tmp_path, dry_run=True)
+
+    assert calls["alert_recipient_id"] is None

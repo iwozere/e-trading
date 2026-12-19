@@ -166,7 +166,13 @@ async def run_once(
             # Best-effort refresh via the Flex Web Service so the XML read below
             # reflects today's positions. On failure this falls back to whatever
             # file is already on disk (same tolerance as an unreachable live IBKR).
-            await asyncio.to_thread(download_open_positions_xml, Path(cfg.ibkr_xml_path).parent)
+            await asyncio.to_thread(
+                download_open_positions_xml,
+                Path(cfg.ibkr_xml_path).parent,
+                alert_recipient_id=None if dry_run else cfg.recipient_id,
+                alert_channels=cfg.channels,
+                alert_source="portfolio.pnl_alert",
+            )
         except Exception:
             _logger.exception("Flex Query download failed; using last cached Open Positions XML")
 

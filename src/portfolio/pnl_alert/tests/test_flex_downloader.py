@@ -1,13 +1,20 @@
 """Unit tests for the IBKR Flex Web Service downloader."""
 
 from pathlib import Path
-from typing import List
+from typing import Any, Dict, List
 
 import pytest
 import requests
 
 from src.portfolio.pnl_alert import flex_downloader
-from src.portfolio.pnl_alert.flex_downloader import FlexQueryError, download_flex_statement, download_open_positions_xml
+from src.portfolio.pnl_alert.flex_downloader import (
+    TOKEN_EXPIRED_TITLE,
+    FlexQueryError,
+    FlexTokenExpiredError,
+    download_flex_statement,
+    download_open_positions_xml,
+    send_token_expired_alert,
+)
 
 _SEND_REQUEST_SUCCESS = b"""<FlexStatementResponse timestamp='now'>
 <Status>Success</Status>
@@ -34,6 +41,13 @@ _STATEMENT_FATAL_ERROR = b"""<FlexStatementResponse timestamp='now'>
 <Status>Fail</Status>
 <ErrorCode>1012</ErrorCode>
 <ErrorMessage>Token has expired</ErrorMessage>
+</FlexStatementResponse>
+"""
+
+_SEND_REQUEST_TOKEN_EXPIRED = b"""<FlexStatementResponse timestamp='now'>
+<Status>Fail</Status>
+<ErrorCode>1012</ErrorCode>
+<ErrorMessage>Token has expired.</ErrorMessage>
 </FlexStatementResponse>
 """
 
@@ -174,3 +188,81 @@ def test_download_flex_statement_wraps_unparseable_response(monkeypatch: pytest.
 
     with pytest.raises(FlexQueryError):
         download_flex_statement("tok", "qid")
+
+
+def _capture_alerts(monkeypatch: pytest.MonkeyPatch) -> List[Dict[str, Any]]:
+    """Route send_token_expired_alert's default DB creator into a list."""
+    sent: List[Dict[str, Any]] = []
+    real_send = flex_downloader.send_token_expired_alert
+
+    def _send(*args: Any, **kwargs: Any) -> bool:
+        kwargs["create_message"] = sent.append
+        return real_send(*args, **kwargs)
+
+    monkeypatch.setattr(flex_downloader, "send_token_expired_alert", _send)
+    return sent
+
+
+def test_download_flex_statement_raises_token_expired_on_1012(monkeypatch: pytest.MonkeyPatch) -> None:
+    _queue_get([_SEND_REQUEST_TOKEN_EXPIRED], monkeypatch)
+
+    with pytest.raises(FlexTokenExpiredError, match="1012"):
+        download_flex_statement("tok", "qid")
+
+
+def test_download_flex_statement_raises_token_expired_from_get_statement(monkeypatch: pytest.MonkeyPatch) -> None:
+    _queue_get([_SEND_REQUEST_SUCCESS, _STATEMENT_FATAL_ERROR], monkeypatch)
+
+    with pytest.raises(FlexTokenExpiredError):
+        download_flex_statement("tok", "qid")
+
+
+def test_other_ibkr_errors_are_not_token_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    _queue_get([_SEND_REQUEST_FAIL], monkeypatch)
+
+    with pytest.raises(FlexQueryError) as exc_info:
+        download_flex_statement("tok", "qid")
+    assert not isinstance(exc_info.value, FlexTokenExpiredError)
+
+
+def test_expired_token_sends_alert_and_keeps_existing_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fixed = tmp_path / "Open_Positions.xml"
+    fixed.write_bytes(b"<old/>")
+    sent = _capture_alerts(monkeypatch)
+    _queue_get([_SEND_REQUEST_TOKEN_EXPIRED], monkeypatch)
+
+    result = download_open_positions_xml(
+        tmp_path, token="tok", query_id="qid", alert_recipient_id=2, alert_channels=["telegram", "email"], alert_source="portfolio.pnl_alert"
+    )
+
+    assert result is None
+    assert fixed.read_bytes() == b"<old/>"
+    (message,) = sent
+    assert message["content"]["title"] == TOKEN_EXPIRED_TITLE
+    assert message["channels"] == ["telegram", "email"]
+    assert message["recipient_id"] == "2"
+    assert message["priority"] == "HIGH"
+    assert "portfolio.pnl_alert" in message["content"]["message"]
+
+
+def test_expired_token_without_recipient_sends_no_alert(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sent = _capture_alerts(monkeypatch)
+    _queue_get([_SEND_REQUEST_TOKEN_EXPIRED], monkeypatch)
+
+    assert download_open_positions_xml(tmp_path, token="tok", query_id="qid") is None
+    assert sent == []
+
+
+def test_other_failures_send_no_alert(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sent = _capture_alerts(monkeypatch)
+    _queue_get([_SEND_REQUEST_FAIL], monkeypatch)
+
+    assert download_open_positions_xml(tmp_path, token="tok", query_id="qid", alert_recipient_id=2) is None
+    assert sent == []
+
+
+def test_send_token_expired_alert_swallows_queue_errors() -> None:
+    def _broken(_message: Dict[str, Any]) -> None:
+        raise RuntimeError("db down")
+
+    assert send_token_expired_alert(2, ["email"], source="portfolio.trade_ledger", create_message=_broken) is False

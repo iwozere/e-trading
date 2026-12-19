@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pytest
 from openpyxl import load_workbook
 
-from src.portfolio.pnl_alert.flex_downloader import FlexQueryError
+from src.portfolio.pnl_alert.flex_downloader import TOKEN_EXPIRED_TITLE, FlexQueryError, FlexTokenExpiredError
 from src.portfolio.trade_ledger import runner
 from src.portfolio.trade_ledger.config import TradeLedgerConfig
 from src.portfolio.trade_ledger.runner import (
@@ -43,6 +43,10 @@ def _ok_download(token: str, query_id: str) -> bytes:
 
 def _failing_download(_token: str, _query_id: str) -> bytes:
     raise FlexQueryError("Flex service unavailable")
+
+
+def _expired_token_download(_token: str, _query_id: str) -> bytes:
+    raise FlexTokenExpiredError("SendRequest failed (1012): Token has expired.")
 
 
 class _Outbox:
@@ -123,6 +127,22 @@ def test_failed_download_without_archive_fails_and_emails_failure(tmp_path: Path
     assert message["content"]["title"] == "Trade Ledger — 2025-12 FAILED"
     assert message["priority"] == "HIGH"
     assert summary_to_dict(summary)["ok"] is False
+
+
+def test_expired_token_sends_token_alert_and_failure_email(tmp_path: Path) -> None:
+    summary, outbox, _ = _run(tmp_path, downloader=_expired_token_download)
+
+    assert not summary.ok
+    titles = [m["content"]["title"] for m in outbox.messages]
+    assert titles == [TOKEN_EXPIRED_TITLE, "Trade Ledger — 2025-12 FAILED"]
+    assert outbox.messages[0]["recipient_id"] == "2"
+
+
+def test_expired_token_dry_run_sends_nothing(tmp_path: Path) -> None:
+    summary, outbox, _ = _run(tmp_path, downloader=_expired_token_download, dry_run=True)
+
+    assert not summary.ok
+    assert outbox.messages == []
 
 
 def test_missing_credentials_without_archive_fail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

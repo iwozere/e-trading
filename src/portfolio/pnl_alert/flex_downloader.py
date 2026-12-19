@@ -12,7 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -29,12 +29,38 @@ _POLL_INTERVAL_SECONDS = 5
 _POLL_MAX_ATTEMPTS = 10  # ~50s total; IBKR statements are usually ready within a few seconds
 _REQUEST_TIMEOUT_SECONDS = 30
 _STATEMENT_IN_PROGRESS_ERROR_CODE = "1019"
+TOKEN_EXPIRED_ERROR_CODE = "1012"
+TOKEN_EXPIRED_TITLE = "IBKR Flex token expired — renew in Client Portal"
+_DEFAULT_ALERT_CHANNELS = ("telegram", "email")
 
 _FILE_STEM = "Open_Positions"
 
 
+MessageCreator = Callable[[Dict[str, Any]], Any]
+
+
 class FlexQueryError(RuntimeError):
     """Raised when IBKR's Flex Web Service returns a non-recoverable error."""
+
+
+class FlexTokenExpiredError(FlexQueryError):
+    """Raised when IBKR rejects the Flex Web Service token as expired (error 1012)."""
+
+
+def _flex_error(step: str, error_code: str, error_message: str) -> FlexQueryError:
+    """
+    Build the exception for an IBKR error response.
+
+    Args:
+        step: Which call failed ("SendRequest" or "GetStatement").
+        error_code: IBKR ErrorCode.
+        error_message: IBKR ErrorMessage.
+
+    Returns:
+        `FlexTokenExpiredError` for error 1012, otherwise `FlexQueryError`.
+    """
+    error_cls = FlexTokenExpiredError if error_code == TOKEN_EXPIRED_ERROR_CODE else FlexQueryError
+    return error_cls(f"{step} failed ({error_code}): {error_message}")
 
 
 def _send_request(token: str, query_id: str) -> Tuple[str, str]:
@@ -63,7 +89,7 @@ def _send_request(token: str, query_id: str) -> Tuple[str, str]:
     if status != "Success":
         error_code = root.findtext("ErrorCode") or "unknown"
         error_message = root.findtext("ErrorMessage") or "no message"
-        raise FlexQueryError(f"SendRequest failed ({error_code}): {error_message}")
+        raise _flex_error("SendRequest", error_code, error_message)
 
     reference_code = root.findtext("ReferenceCode")
     statement_url = root.findtext("Url")
@@ -114,7 +140,7 @@ def _get_statement(token: str, reference_code: str, statement_url: str) -> bytes
             time.sleep(_POLL_INTERVAL_SECONDS)
             continue
 
-        raise FlexQueryError(f"GetStatement failed ({error_code}): {error_message}")
+        raise _flex_error("GetStatement", error_code, error_message)
 
     raise FlexQueryError(f"Flex statement not ready after {_POLL_MAX_ATTEMPTS} attempts")
 
@@ -137,6 +163,7 @@ def download_flex_statement(token: str, query_id: str) -> bytes:
     Raises:
         FlexQueryError: On any failure — IBKR error response, network error,
             or unparseable response — so callers only need to catch one type.
+            An expired token raises the `FlexTokenExpiredError` subclass.
     """
     try:
         reference_code, statement_url = _send_request(token, query_id)
@@ -145,11 +172,87 @@ def download_flex_statement(token: str, query_id: str) -> bytes:
         raise FlexQueryError(f"Flex Web Service request failed: {exc}") from exc
 
 
+def build_token_expired_message(recipient_id: int, channels: Sequence[str], source: str) -> Dict[str, Any]:
+    """
+    Build the notification-DB message telling the owner to renew the Flex token.
+
+    Args:
+        recipient_id: User ID receiving the alert.
+        channels: Delivery channels (subset of "telegram", "email").
+        source: Job that hit the error, e.g. "portfolio.pnl_alert".
+
+    Returns:
+        Message dict for `NotificationService.create_message`.
+    """
+    text = "\n".join(
+        [
+            f"IBKR rejected the Flex Web Service token (error {TOKEN_EXPIRED_ERROR_CODE}: token has expired).",
+            f"Job: {source}",
+            "",
+            "Until it is renewed, pnl_alert and management run on the last downloaded Open Positions file,",
+            "and the trade ledger cannot download new trades.",
+            "",
+            "To fix: Client Portal > Settings > Account Settings > Reporting > Flex Web Service Configuration (gear),",
+            "generate a new token, then update IBKR_FLEX_TOKEN in config/donotshare/.env on dev and the Pi.",
+        ]
+    )
+    return {
+        "message_type": "ALERT",
+        "channels": list(channels),
+        "recipient_id": str(recipient_id),
+        "content": {"title": TOKEN_EXPIRED_TITLE, "message": text, "source": source},
+        "priority": "HIGH",
+        "message_metadata": {"source": source, "flex_error_code": TOKEN_EXPIRED_ERROR_CODE},
+    }
+
+
+def send_token_expired_alert(
+    recipient_id: Optional[int],
+    channels: Sequence[str] = _DEFAULT_ALERT_CHANNELS,
+    *,
+    source: str,
+    create_message: Optional[MessageCreator] = None,
+) -> bool:
+    """
+    Queue the "IBKR Flex token expired" alert.
+
+    Never raises: a failure to queue is logged, so the calling job carries on.
+
+    Args:
+        recipient_id: User ID receiving the alert; None skips the alert.
+        channels: Delivery channels (subset of "telegram", "email").
+        source: Job that hit the error, e.g. "portfolio.pnl_alert".
+        create_message: Message creator (defaults to `NotificationService.create_message`).
+
+    Returns:
+        True when the alert was queued.
+    """
+    if recipient_id is None:
+        _logger.warning("IBKR Flex token expired but no recipient configured for %s; alert not sent", source)
+        return False
+
+    try:
+        if create_message is None:
+            from src.data.db.services.notification_service import NotificationService
+
+            create_message = NotificationService().create_message
+        create_message(build_token_expired_message(recipient_id, channels, source))
+    except Exception:
+        _logger.exception("Failed to queue IBKR Flex token-expired alert for %s", source)
+        return False
+
+    _logger.info("Queued IBKR Flex token-expired alert from %s to user %s via %s", source, recipient_id, list(channels))
+    return True
+
+
 def download_open_positions_xml(
     out_dir: Path,
     *,
     token: str | None = None,
     query_id: str | None = None,
+    alert_recipient_id: Optional[int] = None,
+    alert_channels: Sequence[str] = _DEFAULT_ALERT_CHANNELS,
+    alert_source: str = "portfolio.pnl_alert",
 ) -> Path | None:
     """
     Download the "Open Positions" Flex Query report and save it to disk.
@@ -169,6 +272,10 @@ def download_open_positions_xml(
         token: Flex Web Service token. Defaults to the IBKR_FLEX_TOKEN env var.
         query_id: Flex Query id for "Open Positions". Defaults to the
             IBKR_FLEX_QUERY_ID env var.
+        alert_recipient_id: User ID to alert when the token has expired.
+            None (the default, e.g. dry runs) logs the error without alerting.
+        alert_channels: Channels for the token-expired alert.
+        alert_source: Calling job, named in the alert.
 
     Returns:
         Path to the date-stamped file on success, None on failure or when
@@ -186,6 +293,10 @@ def download_open_positions_xml(
 
     try:
         xml_bytes = download_flex_statement(token, query_id)
+    except FlexTokenExpiredError:
+        _logger.error("Failed to download Open Positions Flex Query report: %s", TOKEN_EXPIRED_TITLE)
+        send_token_expired_alert(alert_recipient_id, alert_channels, source=alert_source)
+        return None
     except FlexQueryError:
         _logger.exception("Failed to download Open Positions Flex Query report")
         return None

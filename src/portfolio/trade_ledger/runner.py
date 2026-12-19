@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from src.notification.logger import setup_logger
-from src.portfolio.pnl_alert.flex_downloader import FlexQueryError, download_flex_statement
+from src.portfolio.pnl_alert.flex_downloader import FlexQueryError, FlexTokenExpiredError, download_flex_statement, send_token_expired_alert
 from src.portfolio.trade_ledger.config import TradeLedgerConfig
 from src.portfolio.trade_ledger.ledger_engine import build_ledger
 from src.portfolio.trade_ledger.models import ParseResult
@@ -241,7 +241,14 @@ def _flex_credentials() -> Tuple[Optional[str], Optional[str]]:
     return IBKR_FLEX_TOKEN, IBKR_FLEX_TRADES_QUERY_ID
 
 
-def _ingest(cfg: TradeLedgerConfig, month: date, summary: RunSummary, storage: Optional[TradeLedgerStorage], downloader: Downloader) -> None:
+def _ingest(
+    cfg: TradeLedgerConfig,
+    month: date,
+    summary: RunSummary,
+    storage: Optional[TradeLedgerStorage],
+    downloader: Downloader,
+    create_message: Optional[MessageCreator] = None,
+) -> None:
     """Download + import this month's statement, falling back to the archive; records a fatal error when neither works."""
     token, query_id = _flex_credentials()
     archived = archive_path(cfg.monthly_dir, month)
@@ -255,6 +262,11 @@ def _ingest(cfg: TradeLedgerConfig, month: date, summary: RunSummary, storage: O
             if path != archived:
                 summary.notes.append(f"downloaded statement covers {path.stem[-7:]}, not {month:%Y-%m}")
             return
+        except FlexTokenExpiredError as exc:
+            _logger.error("Flex download failed for %s: %s", f"{month:%Y-%m}", exc)
+            summary.notes.append(f"download failed: {exc}")
+            if not summary.dry_run:
+                send_token_expired_alert(cfg.recipient_id, cfg.channels, source="portfolio.trade_ledger", create_message=create_message)
         except (FlexQueryError, FlexParseError, OSError) as exc:
             _logger.exception("Flex download failed for %s", f"{month:%Y-%m}")
             summary.notes.append(f"download failed: {exc}")
@@ -304,7 +316,7 @@ def run_month(
 
     try:
         if cfg.download if download is None else download:
-            _ingest(cfg, start, summary, storage, downloader)
+            _ingest(cfg, start, summary, storage, downloader, create_message)
         if summary.ok:
             _build_and_send(cfg, start, end, summary, storage, create_message, now)
     except Exception as exc:

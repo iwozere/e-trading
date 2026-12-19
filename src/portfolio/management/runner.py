@@ -63,7 +63,12 @@ def _load_holdings(cfg: ManagementConfig, summary: RunSummary) -> Dict[str, floa
     """Refresh + parse the Flex Query XML export into {ticker: quantity}."""
     if cfg.ibkr_xml_path:
         try:
-            download_open_positions_xml(Path(cfg.ibkr_xml_path).parent)
+            download_open_positions_xml(
+                Path(cfg.ibkr_xml_path).parent,
+                alert_recipient_id=None if summary.dry_run else cfg.recipient_id,
+                alert_channels=cfg.channels,
+                alert_source="portfolio.management",
+            )
         except Exception:
             _logger.exception("Flex Query download failed; using last cached Open Positions XML")
 

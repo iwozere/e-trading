@@ -40,6 +40,12 @@ APScheduler  ->  runner.run_once(cfg)
   date-stamped copy. Best-effort: any failure (missing credentials, network
   error, IBKR error response) is logged and swallowed so the run falls back
   to whatever XML is already on disk.
+  The one exception to staying quiet is IBKR error 1012 (token expired),
+  raised as `FlexTokenExpiredError`: the run then queues a HIGH-priority
+  "IBKR Flex token expired — renew in Client Portal" alert to the caller's
+  recipient and channels (`send_token_expired_alert`). pnl_alert, management
+  and trade_ledger all do this on non-dry runs, so an expired token is
+  reported by every job that hits it until it is renewed.
 - **ibkr_xml_loader.py** - parses the Flex Query "Open Positions" XML export
   (refreshed daily by `flex_downloader.py`) into `RawIbkrPosition` objects.
 - **position_aggregator.py** - takes the merged XML + live IBKR positions,
@@ -155,6 +161,14 @@ the XML is always fresh relative to the alert that consumes it, with no risk
 of the download and the alert schedules drifting out of sync. The download
 itself is best-effort — failures fall back to the last file already on disk,
 mirroring the "IBKR connection is best-effort" decision above.
+
+### Expired token is alerted, not just logged
+On 2026-12-17 the Flex token was revoked early (IBKR error 1012) and the only
+trace was one ERROR line a day while the digest kept running on the previous
+day's positions. Unlike a network blip, an expired token never heals by
+itself, so it gets its own exception subclass and a Telegram/email alert.
+There is no dedupe: each affected run alerts again, which acts as a daily
+reminder until the token is renewed.
 
 ### Pure evaluator
 `pnl_evaluator.evaluate` has no I/O and is trivially unit-testable.
