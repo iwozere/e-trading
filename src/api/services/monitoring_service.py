@@ -273,6 +273,9 @@ class SystemMonitoringService:
         """
         try:
             net_io = psutil.net_io_counters()
+            if net_io is None:
+                # psutil returns None on a machine with no network interfaces
+                return self._empty_network_metrics()
 
             return {
                 "bytes_sent": net_io.bytes_sent,
@@ -287,16 +290,13 @@ class SystemMonitoringService:
 
         except Exception:
             _logger.exception("Failed to get network metrics:")
-            return {
-                "bytes_sent": 0,
-                "bytes_recv": 0,
-                "packets_sent": 0,
-                "packets_recv": 0,
-                "errors_in": 0,
-                "errors_out": 0,
-                "drops_in": 0,
-                "drops_out": 0,
-            }
+            return self._empty_network_metrics()
+
+    @staticmethod
+    def _empty_network_metrics() -> Dict[str, Any]:
+        """Return all-zero network metrics, used when counters are unavailable."""
+        keys = ("bytes_sent", "bytes_recv", "packets_sent", "packets_recv", "errors_in", "errors_out", "drops_in", "drops_out")
+        return dict.fromkeys(keys, 0)
 
     def get_process_metrics(self) -> Dict[str, Any]:
         """

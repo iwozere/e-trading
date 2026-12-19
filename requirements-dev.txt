@@ -18,7 +18,8 @@ pyright==1.1.414
 # Type stubs for mypy
 types-croniter
 types-openpyxl
-types-psutil
+# Pinned: 7.2.2.20261216 made net_io_counters() Optional and broke CI while the local .venv was green.
+types-psutil==7.2.2.20261217
 types-reportlab
 types-requests
 types-tqdm
