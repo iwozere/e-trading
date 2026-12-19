@@ -8,9 +8,11 @@ import requests
 
 from src.portfolio.pnl_alert import flex_downloader
 from src.portfolio.pnl_alert.flex_downloader import (
+    PROJECT_ROOT,
     TOKEN_EXPIRED_TITLE,
     FlexQueryError,
     FlexTokenExpiredError,
+    configured_out_dir,
     download_flex_statement,
     download_open_positions_xml,
     send_token_expired_alert,
@@ -266,3 +268,29 @@ def test_send_token_expired_alert_swallows_queue_errors() -> None:
         raise RuntimeError("db down")
 
     assert send_token_expired_alert(2, ["email"], source="portfolio.trade_ledger", create_message=_broken) is False
+
+
+def test_configured_out_dir_resolves_relative_path_against_project_root(tmp_path: Path) -> None:
+    cfg = tmp_path / "pnl_alert.yaml"
+    cfg.write_text("ibkr_xml_path: data/portfolio/pnl_alert/Open_Positions.xml\n", encoding="utf-8")
+
+    assert configured_out_dir(cfg) == PROJECT_ROOT / "data" / "portfolio" / "pnl_alert"
+
+
+def test_configured_out_dir_keeps_absolute_glob_path(tmp_path: Path) -> None:
+    cfg = tmp_path / "pnl_alert.yaml"
+    xml_dir = tmp_path / "xml"
+    cfg.write_text(f"ibkr_xml_path: '{(xml_dir / 'Open_Positions-*.xml').as_posix()}'\n", encoding="utf-8")
+
+    assert configured_out_dir(cfg) == xml_dir
+
+
+def test_configured_out_dir_none_when_xml_disabled(tmp_path: Path) -> None:
+    cfg = tmp_path / "pnl_alert.yaml"
+    cfg.write_text("ibkr_xml_path: ''\n", encoding="utf-8")
+
+    assert configured_out_dir(cfg) is None
+
+
+def test_configured_out_dir_matches_shipped_config() -> None:
+    assert configured_out_dir() == PROJECT_ROOT / "data" / "portfolio" / "pnl_alert"

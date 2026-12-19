@@ -312,9 +312,39 @@ def download_open_positions_xml(
     return dated_path
 
 
+def configured_out_dir(config_path: Optional[Path] = None) -> Optional[Path]:
+    """
+    Return the directory the scheduled pnl_alert run reads Open Positions from.
+
+    Used by the manual `python flex_downloader.py` run so it refreshes the same
+    file the runner loads (`ibkr_xml_path` in `pnl_alert.yaml`), not a copy
+    elsewhere. Relative paths are resolved against the project root.
+
+    Args:
+        config_path: pnl_alert YAML; defaults to `DEFAULT_CONFIG_PATH` under the project root.
+
+    Returns:
+        The directory of `ibkr_xml_path`, or None when the XML source is disabled.
+    """
+    from src.portfolio.pnl_alert.config import DEFAULT_CONFIG_PATH, load_config
+
+    cfg = load_config(str(config_path or PROJECT_ROOT / DEFAULT_CONFIG_PATH))
+    if not cfg.ibkr_xml_path:
+        return None
+    xml_path = Path(cfg.ibkr_xml_path)
+    if not xml_path.is_absolute():
+        xml_path = PROJECT_ROOT / xml_path
+    return xml_path.parent
+
+
 if __name__ == "__main__":
     import json
 
-    result_path = download_open_positions_xml(PROJECT_ROOT / "src" / "portfolio" / "pnl_alert" / "config")
+    target_dir = configured_out_dir()
+    if target_dir is None:
+        _logger.warning("ibkr_xml_path is empty in pnl_alert.yaml; nothing to download")
+        result_path = None
+    else:
+        result_path = download_open_positions_xml(target_dir)
     result = {"success": result_path is not None, "path": str(result_path) if result_path else None}
     print(f"__SCHEDULER_RESULT__:{json.dumps(result)}")
