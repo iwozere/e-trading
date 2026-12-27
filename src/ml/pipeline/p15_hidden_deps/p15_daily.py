@@ -88,6 +88,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from config.donotshare.donotshare import DATA_CACHE_DIR as _cache_root
+from config.donotshare.donotshare import FINRA_API_CLIENT as _FINRA_API_CLIENT
+from config.donotshare.donotshare import FINRA_API_SECRET as _FINRA_API_SECRET
 from src.config.http_contact import contact_user_agent
 from src.data.utils.atomic_write import atomic_to_csv
 from src.data.downloader.cboe_downloader import CboeDownloader
@@ -220,13 +222,8 @@ def _rescan_window(
 
 
 def _check_finra_available() -> bool:
-    """Return True if FINRA TRF credentials are importable."""
-    try:
-        import src.data.downloader.finra_trf_downloader  # noqa: F401
-
-        return True
-    except Exception:
-        return False
+    """Return True if FINRA TRF API credentials are configured (both client id and secret)."""
+    return bool(_FINRA_API_CLIENT and _FINRA_API_SECRET)
 
 
 def _yesterday_utc() -> datetime:
