@@ -43,6 +43,11 @@ Jobs executed (in order, failures are isolated):
                             query per day; self-healing gap-fill (60-day cap).
                             → DATA_CACHE_DIR/edgar/8k/index/YYYY-MM-DD.csv.gz
                             Read by the P17 CatalystAgent (item codes per filing).
+    8c. edgar_8k_text     — Plain text of every 8-K in that index (8-K document + EX-99
+                            press releases), one submission-file request per filing,
+                            newest day first, 240 s budget per run (rest self-heals).
+                            → DATA_CACHE_DIR/edgar/8k/text/YYYY-MM-DD.jsonl.gz
+                            Read by the P17 CatalystAgent (catalyst phrases).
     9. edgar_facts        — SEC EDGAR XBRL company facts full refresh
                             (quarterly: first weekday on or after the 15th of
                             March/May/August/November)
@@ -86,6 +91,7 @@ from config.donotshare.donotshare import DATA_CACHE_DIR as _cache_root
 from src.config.http_contact import contact_user_agent
 from src.data.utils.atomic_write import atomic_to_csv
 from src.data.downloader.cboe_downloader import CboeDownloader
+from src.data.downloader.edgar_8k_text import Edgar8kTextDownloader
 from src.data.downloader.edgar_downloader import EdgarDownloader, EftsUnavailableError
 from src.data.downloader.fear_greed_downloader import FearGreedDownloader
 from src.data.downloader.finra_trf_downloader import FinraTRFDownloader
@@ -108,6 +114,7 @@ _YFINANCE_START = _Date(2010, 1, 1)
 _GDELT_V2_START = _Date(2015, 2, 18)  # GDELT 2.0 launch date
 _FINRA_TRF_START = _Date(2014, 4, 1)  # approximate Reg SHO API availability
 _EDGAR_8K_START = _Date(2020, 1, 1)  # only recent 8-Ks matter for catalyst tracking
+_EDGAR_8K_TEXT_BUDGET_S = 240.0  # new 8-K text fetches per run; bundle timeout is 600s, the rest takes ~5 min
 _EDGAR_FORM4_START = _Date(2024, 1, 1)  # Form 4 cache start for P20 Kestrel
 _EDGAR_13DG_START = _Date(2024, 1, 1)  # 13D/G cache start for P20 Kestrel
 
@@ -977,6 +984,44 @@ def _job_edgar_8k_index(yesterday: _Date) -> Dict[str, Any] | None:
     }
 
 
+def _job_edgar_8k_text(yesterday: _Date, budget_seconds: float = _EDGAR_8K_TEXT_BUDGET_S) -> Dict[str, Any] | None:
+    """
+    Cache the plain text of every 8-K in the daily index (8-K document + EX-99 press releases).
+
+    Walks the same re-scan window as edgar_8k_index, newest day first, and fetches only
+    filings not cached yet (or whose last fetch failed) into
+    DATA_CACHE_DIR/edgar/8k/text/{date}.jsonl.gz. A normal day is ~200–250 filings,
+    about 2 minutes at the shared EDGAR pace. The step stops starting new fetches after
+    ``budget_seconds`` so a catch-up can never push the bundle past its timeout; the rest
+    is fetched on later runs.
+
+    Args:
+        yesterday: UTC date to fill up to (inclusive).
+        budget_seconds: Wall-clock budget for new fetches in this run.
+
+    Returns:
+        Dict with fetched, failed, pending (left for the next run) and days_touched.
+    """
+    downloader = Edgar8kTextDownloader()
+    start, end = _rescan_window(_EDGAR_8K_START, yesterday)
+    deadline = time.monotonic() + budget_seconds
+    fetched = failed = pending = days_touched = 0
+
+    current = end
+    while current >= start:
+        summary = downloader.download_day(current, deadline=deadline)
+        if summary["fetched"] or summary["pending"]:
+            days_touched += 1
+        fetched += summary["fetched"]
+        failed += summary["failed"]
+        pending += summary["pending"]
+        current -= timedelta(days=1)
+
+    if pending:
+        _logger.warning("edgar_8k_text: budget of %.0fs used up; %d filing(s) left for the next run", budget_seconds, pending)
+    return {"fetched": fetched, "failed": failed, "pending": pending, "days_touched": days_touched}
+
+
 def _job_edgar_facts() -> Dict[str, Any] | None:
     summary = EdgarDownloader().download_all_company_facts(force=True)
     return summary  # type: ignore[return-value]
@@ -1245,6 +1290,7 @@ def main() -> None:
     results["fred_combined"] = _run_job("fred_combined", lambda: _job_fred_combined(fred_dl))
     results["edgar_submissions"] = _run_job("edgar_submissions", _job_edgar_submissions)
     results["edgar_8k_index"] = _run_job("edgar_8k_index", lambda: _job_edgar_8k_index(yesterday))
+    results["edgar_8k_text"] = _run_job("edgar_8k_text", lambda: _job_edgar_8k_text(yesterday))
     results["edgar_form4"] = _run_job("edgar_form4", lambda: _job_edgar_form4(yesterday))
     results["edgar_13dg"] = _run_job("edgar_13dg", lambda: _job_edgar_13dg(yesterday))
     results["p18_13f_index"] = _run_job("p18_13f_index", lambda: _job_p18_13f_index_seed(yesterday))

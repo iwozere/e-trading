@@ -4,7 +4,7 @@
 
 ### ✅ COMPLETED FEATURES
 - [x] Stages 1–7: universe, market data, technicals, short squeeze, dilution, scoring, reporting
-- [x] Stage 5.5 CatalystAgent (8-K items + keywords from the shared daily 8-K index)
+- [x] Stage 5.5 CatalystAgent (8-K items from the shared daily 8-K index + phrases from the 8-K text cache)
 - [x] Stage 8 Tier A/B email via the notification service
 - [x] Survival filter actually narrows the universe (cash runway, debt/cash)
 - [x] `backtest.py` best-case backtest; `strategy_sim.py` stop/trailing simulator + Optuna (spec §15.0–15.1)
@@ -17,6 +17,12 @@
   (2026-11-07, CR-2026-11-06 §6)
 - [x] Stage 5.7 KestrelCalendarAgent - next scheduled catalyst column (live runs only)
 - [x] Email "Watch — fresh 13G filings" section + signal-ledger `p17_fresh_13g` stream
+- [x] DilutionAgent 8-K penalties read the submissions `items` codes (3.03 → reverse split, 3.02+2.03 →
+  convertible, 3.02 alone → warrants/PIPE); the old keyword match read a `description` field EDGAR does not
+  serve, so these three penalties never fired in any prod run before 2026-12-27
+- [x] CatalystAgent phrases read 8-K text (P15 `edgar_8k_text`, backfilled from 2024-11-01) instead of the index
+  `description`, which matched only 46 of 142,615 prod 8-Ks, mostly company names (2026-12-27); financing
+  press releases no longer score as catalysts
 
 ### 🔄 IN PROGRESS
 - [x] Deploy the extension gate to the Pi (2026-11-07)
@@ -31,7 +37,6 @@
 - [ ] Intraday trigger: P19 alerts when watchlist names cross time-of-day-normalised RVOL + price levels
 - [ ] Two-tier universe: looser liquidity (median volume / ~$300–500k dollar volume, pre-jump market cap & float) for
   the watchlist, strict liquidity only for the actionable alert
-- [ ] 8-K body-text classification (`docs/catalyst_8k_improvement_plan.md`, proposal)
 - [ ] Strategy automation resume point (spec §15.2): walk-forward, paper trading, gap-risk model
 
 ## Technical Debt

@@ -27,8 +27,13 @@ UniverseAgent ─► MarketAgent ─► TechnicalAgent ─► ShortSqueezeAgent 
   `apply_survival_filter` drops names failing cash-runway / debt-to-cash hard stops.
 - **TechnicalAgent** - pure pandas/numpy indicators per candidate, fault-isolated per ticker.
 - **ShortSqueezeAgent** - SI % float, days to cover, optional FINRA short-volume ratio; `compute_score()`.
-- **DilutionAgent** - EDGAR filing history → summed hard penalty.
-- **CatalystAgent** - 8-K items + description keywords → recency-weighted `catalyst_score`.
+- **DilutionAgent** - EDGAR filing history → summed hard penalty. Shelf/ATM from form types; reverse split,
+  convertible and warrants/PIPE from 8-K item codes (3.03; 3.02 with/without 2.03), since the submissions JSON
+  carries no filing text. Item 5.03 alone is not penalised (often a plain bylaw change).
+- **CatalystAgent** - 8-K item codes + catalyst phrases in the 8-K text cache (item narrative + EX-99 press-release
+  leads, `catalyst_phrases.py`) → recency-weighted `catalyst_score`. The index `description` is not used (EDGAR fills
+  it with "8-K"/"Current Report" or the company name). A financing in the text (offering, reverse split, delisting
+  notice) makes the filing no catalyst; phrases only count on filings with a news item (1.01/2.01/2.02/7.01/8.01).
 - **FilingsAgent** - Form 4 (open-market buys/sells, insider clusters) and fresh 13D/G per ticker from the P15
   EDGAR cache over the last 5 calendar days; never hits the network.
 - **KestrelCalendarAgent** - nearest upcoming Kestrel catalyst (`k20_catalysts`) per ticker; skipped for

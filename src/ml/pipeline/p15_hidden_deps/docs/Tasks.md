@@ -9,6 +9,9 @@
 - [x] **Pipeline file log** — `results/p15_hidden_deps/pipeline.log` (RotatingFileHandler)
 - [x] **yfinance prices** — 57-ticker P15 universe, range-fill into `ohlcv/{TICKER}/1d/YYYY.csv.gz`
 - [x] **CBOE put/call ratio** — full daily file replacement
+- [x] **8-K text** (`edgar_8k_text`, 2026-12-27) — plain text of every 8-K in the daily index (8-K document +
+      EX-99 press releases) → `edgar/8k/text/YYYY-MM-DD.jsonl.gz`; 240 s budget per run, newest day first;
+      one-off backfill from 2024-11-01 via `src/data/utils/backfill_edgar_8k_text.py`
 - [x] **CNN Fear & Greed** — incremental append (daily) + full rebuild (weekly)
 - [x] **GDELT v2 GKG & Events** — range fill via `download_gkg_range` / `download_events_range`
 - [x] **FRED daily/weekly/monthly/quarterly** — incremental update, combined `fred/fred_combined.csv.gz` rebuilt weekly

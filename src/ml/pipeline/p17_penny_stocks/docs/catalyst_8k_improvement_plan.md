@@ -1,6 +1,8 @@
 # P17 Catalyst — 8-K Body-Text Improvement Plan
 
-Status: **proposal** (no code yet)
+Status: **superseded 2026-12-27** — body text implemented differently: one complete-submission `.txt`
+request per filing (`src/data/downloader/edgar_8k_text.py`, P15 `edgar_8k_text`), phrases on document leads
+(`agents/catalyst_phrases.py`). Kept for history.
 Owner: P17 penny-stock screener
 Related: `agents/catalyst_agent.py`, `src/data/downloader/edgar_downloader.py`,
 `src/ml/pipeline/p15_hidden_deps/p15_daily.py`

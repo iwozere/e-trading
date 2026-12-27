@@ -16,8 +16,9 @@ in shadow mode: it is reported and tracked by the signal ledger but not emailed,
 - Technical features from 90-day daily OHLCV: RVOL, 5/20/60d returns, SMA20/50, 20/50d breakouts, Bollinger squeeze,
   ATR, OBV slope, accumulation days, and setup features (distance to 50d high, ATR stretch over SMA20, 10d range).
 - Short-squeeze enrichment (Yahoo SI % float + optional FINRA daily short-volume ratio).
-- Dilution detection (S-3 shelf, 424B ATM, reverse split, convertible, warrants) from EDGAR submissions.
-- Catalyst detection from the shared daily 8-K index (FDA, M&A, material agreements, contracts, guidance).
+- Dilution detection (S-3 shelf, 424B ATM forms; reverse split, convertible, warrants/PIPE from 8-K item codes) from EDGAR submissions.
+- Catalyst detection from the shared daily 8-K index (item codes) and 8-K text cache (FDA, trial results, M&A, contracts,
+  government orders, guidance raises); financing announcements never count as catalysts.
 - Filing annotations from the P15 EDGAR cache: insider Form 4 buys/sells/clusters, fresh 13D/13G (no score weight).
 - Next scheduled catalyst per ticker from Kestrel (`k20_catalysts`), live runs only.
 - Weighted composite score, tiers, EXPLOSIVE flag, extension gate, shadow setup flag.

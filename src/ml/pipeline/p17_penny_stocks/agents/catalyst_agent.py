@@ -16,36 +16,46 @@ the window yet (e.g. before P15 has backfilled), it falls back to per-CIK
 
 Signal model
 ------------
-8-K filings are classified by their structured ``items`` codes and refined by
-``primaryDocDescription`` keywords:
+8-K filings are classified by their structured ``items`` codes and by phrases in
+their text — the 8-K item narrative and EX-99 press releases from the 8-K text
+cache (``DATA_CACHE_DIR/edgar/8k/text/{date}.jsonl.gz``, P15 ``edgar_8k_text``).
+The index's ``description`` field is not used: EDGAR fills it with boilerplate
+("8-K", "Current Report") or the company name, so it carries no news.
 
   Tier 1 (strong):
+    - phrases:   FDA approval/clearance, trial success, contract award, government
+                 (DoD/Army/Navy/NASA…) order, merger agreement, guidance raise,
+                 record revenue — see ``catalyst_phrases``
     - item 1.01  Entry into a Material Definitive Agreement (contract / partnership)
-    - keywords:  FDA / clearance / approval, defense / DoD / DARPA, contract award,
-                 merger / acquisition / definitive agreement, guidance raise,
-                 nuclear, rare earth(s)
   Tier 2 (moderate):
-    - item 2.02  Results of Operations (earnings event)
+    - phrases:   IND clearance, patent, partnership, launch, uplisting, AI, milestone,
+                 grant funding
     - item 7.01 / 8.01  Reg-FD / Other Events (generic press release)
-    - keywords:  AI, patent, milestone, launch, uplisting
+    - item 2.02  Results of Operations (earnings event)
 
-Bearish / dilutive items (1.02 termination, 1.03 bankruptcy, 3.01 delisting,
-4.02 restatement) are never treated as catalysts — dilution is handled by the
-dilution agent. Catalysts decay quickly, so only filings within
-``lookback_days`` are considered and more recent ones are weighted higher.
+Phrases only count on filings carrying a news item (1.01, 2.01, 2.02, 7.01, 8.01),
+which keeps executive bios in officer-change 8-Ks out. A filing whose text
+announces a financing (offering, reverse split, delisting notice, going concern) is
+never a catalyst, whatever its items say. Purely bearish items (1.02 termination,
+1.03 bankruptcy, 3.01 delisting, 4.02 restatement) are never catalysts either —
+dilution penalties are the dilution agent's job. Catalysts decay quickly, so only
+filings within ``lookback_days`` are considered and recent ones weigh more. When a
+day's text is not cached yet, filings are scored from item codes alone.
 """
 
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Set, Tuple, Union
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import pandas as pd
 
+from src.data.downloader.edgar_8k_text import Edgar8kTextDownloader
 from src.data.downloader.edgar_downloader import EdgarDownloader
+from src.ml.pipeline.p17_penny_stocks.agents.catalyst_phrases import filing_leads, match_phrases
 from src.ml.pipeline.p17_penny_stocks.config import P17CatalystConfig
 from src.ml.pipeline.p17_penny_stocks.models.candidate import Candidate
 from src.ml.pipeline.shared.edgar_cik import build_cik_map, parse_filing_date
@@ -60,41 +70,9 @@ _MATERIAL_AGREEMENT_ITEMS = {"1.01"}  # contract / partnership — Tier 1
 _EARNINGS_ITEMS = {"2.02"}  # results of operations — Tier 2
 _PRESS_RELEASE_ITEMS = {"7.01", "8.01"}  # Reg-FD / other events — Tier 2
 _BEARISH_ITEMS = {"1.02", "1.03", "3.01", "4.02"}  # never a catalyst
-
-# Keyword refinement on primaryDocDescription (lower-cased)
-_TIER1_KEYWORDS = {
-    "fda",
-    "clearance",
-    "approval",
-    "breakthrough",
-    "phase 3",
-    "phase iii",
-    "defense",
-    "department of defense",
-    "darpa",
-    "contract award",
-    "awarded a contract",
-    "definitive agreement",
-    "merger",
-    "acquisition",
-    "acquire",
-    "letter of intent",
-    "guidance",
-    "record revenue",
-    "nuclear",
-    "rare earth",
-}
-_TIER2_KEYWORDS = {
-    "artificial intelligence",
-    " ai ",
-    "patent",
-    "milestone",
-    "launch",
-    "partnership",
-    "collaboration",
-    "uplist",
-    "grant",
-}
+# Items whose filings carry news; text phrases are ignored on other filings (e.g. a bare
+# 5.02 officer change, whose executive bio would otherwise match "record revenue").
+_NEWS_ITEMS = {"1.01", "2.01", "2.02", "7.01", "8.01"}
 
 
 def _cik_key(cik: Any) -> str:
@@ -119,12 +97,14 @@ class CatalystAgent:
         catalyst_config: P17CatalystConfig,
         results_dir: Path,
         target_date: str,
+        text_downloader: Edgar8kTextDownloader | None = None,
     ) -> None:
         self.cfg = catalyst_config
         self.results_dir = results_dir
         self.target_date = target_date
         self.lookback = timedelta(days=catalyst_config.lookback_days)
         self._edgar = EdgarDownloader()
+        self._text = text_downloader or Edgar8kTextDownloader()
 
     def run(
         self,
@@ -156,28 +136,70 @@ class CatalystAgent:
         source = "8-K index cache" if index_by_cik is not None else "per-CIK EDGAR (fallback)"
         _logger.info("Catalyst agent: analysing %d candidates via %s", len(candidates), source)
 
-        flagged, skipped = 0, 0
+        rows_by_candidate: List[Tuple[Candidate, List[Dict[str, Any]]]] = []
+        skipped = 0
         for c in candidates:
             cik = cik_map.get(c.ticker.upper())
             if cik is None:
                 skipped += 1
                 continue
+            if index_by_cik is not None:
+                rows = index_by_cik.get(_cik_key(cik), [])
+            else:
+                rows = self._fetch_edgar_rows(cik, since, force_refresh)
+            rows_by_candidate.append((c, rows))
+
+        with_text = self._attach_leads([row for _, rows in rows_by_candidate for row in rows])
+
+        flagged = 0
+        for c, rows in rows_by_candidate:
             try:
-                if index_by_cik is not None:
-                    rows = index_by_cik.get(_cik_key(cik), [])
-                else:
-                    rows = self._fetch_edgar_rows(cik, since, force_refresh)
                 if self._score_candidate(c, rows, today):
                     flagged += 1
             except Exception:
                 _logger.exception("Catalyst analysis failed for %s — leaving defaults", c.ticker)
 
         _logger.info(
-            "Catalyst agent: %d candidates with a catalyst, %d skipped (no CIK)",
+            "Catalyst agent: %d candidates with a catalyst, %d skipped (no CIK), %d filings with cached text",
             flagged,
             skipped,
+            with_text,
         )
         return candidates
+
+    def _attach_leads(self, rows: List[Dict[str, Any]]) -> int:
+        """
+        Set ``row["lead"]`` from the 8-K text cache for every row whose day file has its filing.
+
+        Each day file is read once and only the leads of the requested filings are kept, so
+        memory stays small however large the cache is. Rows without cached text keep lead "".
+
+        Returns:
+            Number of rows that received text.
+        """
+        wanted: Dict[date, Set[str]] = {}
+        for row in rows:
+            row.setdefault("lead", "")
+            filing_date = row.get("filing_date")
+            accession = str(row.get("accession_number") or "")
+            if filing_date is not None and accession:
+                wanted.setdefault(filing_date.date(), set()).add(accession)
+
+        leads: Dict[str, str] = {}
+        for day, accessions in wanted.items():
+            records = self._text.load_day(day)
+            for accession in accessions:
+                record = records.get(accession)
+                if record is not None:
+                    leads[accession] = filing_leads(record)
+
+        attached = 0
+        for row in rows:
+            lead = leads.get(str(row.get("accession_number") or ""))
+            if lead:
+                row["lead"] = lead
+                attached += 1
+        return attached
 
     # ── Filing analysis ────────────────────────────────────────────────────
 
@@ -218,7 +240,7 @@ class CatalystAgent:
                         by_cik.setdefault(key, []).append(
                             {
                                 "items": str(r.get("items", "") or ""),
-                                "description": str(r.get("description", "") or ""),
+                                "accession_number": str(r.get("accession_number", "") or ""),
                                 "filing_date": parse_filing_date(str(r.get("filed_date", "") or "")),
                             }
                         )
@@ -247,7 +269,7 @@ class CatalystAgent:
             rows.append(
                 {
                     "items": str(filing.get("items") or ""),
-                    "description": str(filing.get("primaryDocDescription") or ""),
+                    "accession_number": str(filing.get("accessionNumber") or ""),
                     "filing_date": parse_filing_date(str(filing.get("filingDate") or "")),
                 }
             )
@@ -260,7 +282,7 @@ class CatalystAgent:
         today: datetime,
     ) -> bool:
         """
-        Score a candidate from normalised 8-K rows (items, description, filing_date).
+        Score a candidate from normalised 8-K rows (items, accession_number, filing_date, lead).
 
         Returns True when a catalyst was found and catalyst_score/signals were set.
         """
@@ -278,7 +300,7 @@ class CatalystAgent:
 
             category, base = self._classify(
                 str(row.get("items") or ""),
-                str(row.get("description") or ""),
+                str(row.get("lead") or ""),
             )
             if category is None or base <= 0:
                 continue
@@ -303,26 +325,37 @@ class CatalystAgent:
         _logger.debug("%s catalyst_score=%.1f signals=%s", c.ticker, c.catalyst_score, c.catalyst_signals)
         return True
 
-    def _classify(self, items: str, description: str) -> Tuple[str | None, float]:
+    def _classify(self, items: str, lead: str) -> Tuple[str | None, float]:
         """
-        Map an 8-K's item codes + description to (category, base_points).
+        Map an 8-K's item codes + text lead to (category, base_points).
 
-        Keyword matches take precedence over item codes because they identify the
-        catalyst type; a bare item code is a weaker, generic signal.
+        Args:
+            items: Comma-separated 8-K item codes.
+            lead: Searchable text from ``catalyst_phrases.filing_leads``; "" when not cached.
+
+        Phrase matches take precedence over item codes because they identify the
+        catalyst type; a bare item code is a weaker, generic signal. A financing
+        announced in the text overrides everything: such a filing is no catalyst.
         """
         item_set = {i.strip() for i in items.split(",") if i.strip()}
-        desc = f" {description.lower()} "
 
         # Purely bearish/dilutive filings are not catalysts.
         if item_set and item_set <= _BEARISH_ITEMS:
             return (None, 0.0)
 
-        if any(kw in desc for kw in _TIER1_KEYWORDS):
-            return ("tier1_news", self.cfg.points_tier1)
+        tier1: List[str] = []
+        tier2: List[str] = []
+        if lead and (not item_set or item_set & _NEWS_ITEMS):
+            tier1, tier2, dilutive = match_phrases(lead)
+            if dilutive:
+                return (None, 0.0)
+
+        if tier1:
+            return (tier1[0], self.cfg.points_tier1)
         if item_set & _MATERIAL_AGREEMENT_ITEMS:
             return ("material_agreement", self.cfg.points_tier1)
-        if any(kw in desc for kw in _TIER2_KEYWORDS):
-            return ("tier2_news", self.cfg.points_tier2)
+        if tier2:
+            return (tier2[0], self.cfg.points_tier2)
         if item_set & _PRESS_RELEASE_ITEMS:
             return ("press_release", self.cfg.points_tier2)
         if item_set & _EARNINGS_ITEMS:

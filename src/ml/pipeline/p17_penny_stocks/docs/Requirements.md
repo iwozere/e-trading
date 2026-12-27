@@ -16,6 +16,7 @@ All pinned in the project root `requirements*.txt`; nothing P17-specific.
 - `src.ml.pipeline.shared.trf_downloader` - FINRA daily short-volume (optional)
 - `src.data.downloader.yahoo_data_downloader` - fundamentals snapshot and batch OHLCV
 - `src.data.downloader.edgar_downloader` - EDGAR submissions, the daily 8-K index, and the Form 4 / 13D/G cache
+- `src.data.downloader.edgar_8k_text` - 8-K text cache (`DATA_CACHE_DIR/edgar/8k/text/{date}.jsonl.gz`)
   (`DATA_CACHE_DIR/edgar/13f/{form4,13dg}`) written by the P15 daily job (P17 reads it, never downloads)
 - `src.ml.pipeline.p20_kestrel` (`KestrelService.get_all_upcoming_catalysts`) - `k20_catalysts` table (optional;
   the stage degrades to no column when the DB is unavailable)
@@ -31,7 +32,7 @@ Consumers of P17 output (must stay compatible with the candidates CSV columns `t
 
 ## External Services
 - Yahoo Finance (rate-limited; ~7k `info` calls per run, cached for 1 day)
-- SEC EDGAR (submissions JSON + daily 8-K index, the latter written by the P15 daily bundle)
+- SEC EDGAR (submissions JSON + daily 8-K index + 8-K text cache, the latter two written by the P15 daily bundle)
 - FINRA Reg SHO daily files (optional)
 - PostgreSQL (notification queue, users) - only for the Stage 8 email
 
