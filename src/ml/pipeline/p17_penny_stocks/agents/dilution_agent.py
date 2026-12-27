@@ -6,9 +6,16 @@ Detects dilution risk signals from SEC EDGAR filing history.
 Checks (in the filing's recent submissions JSON):
   - S-3 / S-3ASR: shelf registration → penalty_shelf_offering
   - 424B*: prospectus supplement (ATM offering) → penalty_atm_offering
-  - 8-K with reverse-split keywords → penalty_reverse_split
-  - 8-K with convertible/ATM keywords → penalty_convertible_debt
-  - 8-K with warrant keywords → penalty_warrant_issuance
+  - 8-K item codes (the submissions JSON ``items`` field, e.g. "3.02,9.01"):
+      3.03 material modification of holder rights → penalty_reverse_split
+      3.02 unregistered equity + 2.03 new debt obligation → penalty_convertible_debt
+      3.02 unregistered equity without 2.03 (PIPE / warrants) → penalty_warrant_issuance
+
+The submissions JSON carries no filing text: ``primaryDocDescription`` on an 8-K is
+just "8-K" / "Current Report", so keyword matching cannot work and item codes are
+the only reliable signal available without downloading each filing. Item 5.03
+(charter/bylaw amendment) alone is not penalised: about half of those filings are
+plain bylaw changes, not reverse splits or authorised-share increases.
 
 Total penalty is the SUM of all applicable penalties.
 """
@@ -16,7 +23,7 @@ Total penalty is the SUM of all applicable penalties.
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Union
+from typing import FrozenSet, List, Union
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -31,15 +38,43 @@ _logger = setup_logger(__name__)
 
 _SHELF_FORMS = {"S-3", "S-3ASR", "S-1", "S-1/A"}
 _ATM_FORMS = {"424B1", "424B2", "424B3", "424B4", "424B5", "424B8", "FWP"}
-_REVERSE_SPLIT_KEYWORDS = {"reverse split", "reverse stock split", "rs effective"}
-_CONVERTIBLE_KEYWORDS = {
-    "convertible note",
-    "convertible debenture",
-    "at-the-market",
-    "atm agreement",
-    "equity distribution",
-}
-_WARRANT_KEYWORDS = {"warrant", "warrants issued", "warrant exercise"}
+_ITEM_UNREGISTERED_EQUITY = "3.02"
+_ITEM_HOLDER_RIGHTS_CHANGE = "3.03"
+_ITEM_DIRECT_FINANCIAL_OBLIGATION = "2.03"
+
+
+def parse_8k_items(raw: object) -> FrozenSet[str]:
+    """
+    Parse the comma-separated 8-K ``items`` field of the EDGAR submissions JSON.
+
+    Args:
+        raw: Field value, e.g. ``"1.01,3.02,9.01"``; None or non-strings yield an empty set.
+
+    Returns:
+        Set of item codes, e.g. ``{"1.01", "3.02", "9.01"}``.
+    """
+    if not isinstance(raw, str):
+        return frozenset()
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
+def classify_8k_items(items: FrozenSet[str]) -> List[str]:
+    """
+    Map 8-K item codes to dilution signal kinds.
+
+    Args:
+        items: Item codes of one 8-K filing.
+
+    Returns:
+        Subset of ``["reverse_split", "convertible", "warrants"]`` in that order;
+        "convertible" and "warrants" are mutually exclusive.
+    """
+    kinds: List[str] = []
+    if _ITEM_HOLDER_RIGHTS_CHANGE in items:
+        kinds.append("reverse_split")
+    if _ITEM_UNREGISTERED_EQUITY in items:
+        kinds.append("convertible" if _ITEM_DIRECT_FINANCIAL_OBLIGATION in items else "warrants")
+    return kinds
 
 
 class DilutionAgent:
@@ -131,7 +166,6 @@ class DilutionAgent:
         for filing in filings:
             form = str(filing.get("form") or "").upper().strip()
             date_str = str(filing.get("filingDate") or "")
-            description = str(filing.get("description") or "").lower()
 
             filing_date = parse_filing_date(date_str)
             if filing_date is None:
@@ -148,18 +182,20 @@ class DilutionAgent:
                 signals.append(f"atm_offering_{date_str[:7]}")
 
             elif form == "8-K" and age <= self.lookback_8k:
-                if any(kw in description for kw in _REVERSE_SPLIT_KEYWORDS):
-                    penalty += self.cfg.penalty_reverse_split
-                    signals.append(f"reverse_split_{date_str[:7]}")
-                if any(kw in description for kw in _CONVERTIBLE_KEYWORDS):
-                    penalty += self.cfg.penalty_convertible_debt
-                    signals.append(f"convertible_{date_str[:7]}")
-                if any(kw in description for kw in _WARRANT_KEYWORDS):
-                    penalty += self.cfg.penalty_warrant_issuance
-                    signals.append(f"warrants_{date_str[:7]}")
+                for kind in classify_8k_items(parse_8k_items(filing.get("items"))):
+                    penalty += self._8k_penalty(kind)
+                    signals.append(f"{kind}_{date_str[:7]}")
 
         if penalty > 0:
             c.dilution_penalty = round(penalty, 1)
             c.dilution_signals = signals
             _logger.debug("%s dilution_penalty=%.0f signals=%s", c.ticker, penalty, signals)
+
+    def _8k_penalty(self, kind: str) -> float:
+        """Return the configured penalty for an 8-K signal kind from classify_8k_items."""
+        if kind == "reverse_split":
+            return self.cfg.penalty_reverse_split
+        if kind == "convertible":
+            return self.cfg.penalty_convertible_debt
+        return self.cfg.penalty_warrant_issuance
 
