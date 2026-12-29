@@ -42,8 +42,11 @@ source = '''
 
 # ─── Parse log level ──────────────────────────────────────────────────────────
 # Extracts semantic log level into .parsed_level.
-# Supports three formats used in this stack:
+# Supports four formats used in this stack:
 #   Python app:   "YYYY-MM-DD HH:MM:SS,ms - [PID n] - LEVEL - message"
+#   HumShelf:      "YYYY-MM-DD HH:MM:SS,ms - request id - module - LEVEL - message" (only DEBUG and INFO are read;
+#                  other levels stay UNKNOWN and need an error keyword. Without this, every INFO line of the module
+#                  app.error_handlers, such as a scanner's 404, was an alert because of its name)
 #   Docker logfmt: level=error  /  level="error"
 #   ISO-Z prefix:  "...nZ  ERROR ..."  (Vector/Rust/Cloudflare ERR)
 # Unrecognised lines get UNKNOWN — treated conservatively, never silently dropped.
@@ -59,6 +62,8 @@ source = '''
 
   if match(msg, r'\] - DEBUG -') { .parsed_level = "DEBUG"
   } else if match(msg, r'\] - INFO -') { .parsed_level = "INFO"
+  } else if match(msg, r'^\d{4}-\d{2}-\d{2} [\d:,]+ - \S+ - [\w.]+ - DEBUG - ') { .parsed_level = "DEBUG"
+  } else if match(msg, r'^\d{4}-\d{2}-\d{2} [\d:,]+ - \S+ - [\w.]+ - INFO - ') { .parsed_level = "INFO"
   } else if match(msg, r'\] - WARNING -') { .parsed_level = "WARNING"
   } else if match(msg, r'\] - ERROR -') { .parsed_level = "ERROR"
   } else if match(msg, r'\] - CRITICAL -') { .parsed_level = "CRITICAL"
@@ -185,12 +190,19 @@ type = "filter"
 inputs = ["exclude_vector_journald_parse_error"]
 condition = "!match(string!(.message), r'aiogram\\.dispatcher\\s+Failed to fetch updates.*TelegramNetworkError')"
 
+# Docker noting that it does not restart a container that somebody stopped on purpose, for example with
+# "docker compose up -d" during an update. A container that stops by itself has hasBeenManuallyStopped=false.
+[transforms.exclude_docker_manual_stop]
+type = "filter"
+inputs = ["exclude_telegram_polling_network_error"]
+condition = "!(match(string!(.source_name), r'^docker\\.service$') && match(string!(.message), r'ShouldRestart failed.*hasBeenManuallyStopped=true'))"
+
 # ─── Fingerprint ──────────────────────────────────────────────────────────────
 # Build a stable dedup key by stripping timestamps, UUIDs, and numbers.
 
 [transforms.fingerprint]
 type = "remap"
-inputs = ["exclude_telegram_polling_network_error"]
+inputs = ["exclude_docker_manual_stop"]
 source = '''
   fp = replace(string!(.message), r'[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}[^ ]*', "<TS>")
   fp = replace(fp, r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', "<UUID>")
