@@ -1,5 +1,9 @@
 # P18 — Institutional Flow Tracker
 
+> **Stopped 2026-12-30.** Both scheduler jobs are disabled: the score does not separate good from bad stocks (see
+> `docs/production-review-2026-12-30.md`). Its Form 4 / 13D/G download moved to `P15 Morning Filings`. P05 keeps reading the last
+> P18 results until its P18 input is removed. To restart, set `enabled=True` in `src/data/pipeline/specs/p18_specs.py`.
+
 ## Overview
 
 Tracks where large financial institutions ($1B+ AUM) are reducing equity positions,

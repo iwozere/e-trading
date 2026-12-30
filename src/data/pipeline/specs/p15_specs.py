@@ -52,6 +52,15 @@ SPECS: List[PluginSpec] = [
         },
     ),
     PluginSpec(
+        name="P15 Morning Filings",
+        category="p15",
+        cron="0 7 * * 2-6",
+        script_path="src/ml/pipeline/p15_hidden_deps/p15_filings_morning.py",
+        timeout_seconds=3000,
+        description="Form 4 and 13D/G of the previous day, ready before P17 (08:00). Took over from the stopped P18 scan.",
+        extra_task_params={"notification_rules": {"conditions": [{"on": "failure", "channel": "telegram"}]}},
+    ),
+    PluginSpec(
         name="P15 Pipeline – daily bundle",  # en dash (U+2013) — matches the live row's exact name, not a hyphen
         category="p15",
         cron="0 13 * * 2-6",

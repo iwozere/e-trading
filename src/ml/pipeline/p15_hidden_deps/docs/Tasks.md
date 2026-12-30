@@ -3,6 +3,7 @@
 ## ✅ Completed
 
 - [x] **Daily bundle runner** (`p15_daily.py`) — Tue–Sat 13:00 UTC, 10 jobs
+- [x] **Morning filings** (`p15_filings_morning.py`) — Tue–Sat 07:00 UTC, Form 4 + 13D/G before P17 (took over from P18, 2026-12-30)
 - [x] **Weekly bundle runner** (`p15_weekly.py`) — Saturday 14:00 UTC, 6 jobs
 - [x] **Self-healing gap detection** — each daily job fills up to 60 days of gaps per run;
       cutoff 2010-01-01, gaps healed most-recent-first

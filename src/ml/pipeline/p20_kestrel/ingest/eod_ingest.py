@@ -113,10 +113,18 @@ def _ingest_spy_signal(
         empty list if no OHLCV data is available.
     """
     try:
-        ohlcv = dm.get_ohlcv(_SPY_TICKER, "1d", start_date=start_dt, end_date=end_dt)
+        # force_refresh: the cache accepts bars up to 8 days old, too stale for a daily regime switch.
+        ohlcv = dm.get_ohlcv(_SPY_TICKER, "1d", start_date=start_dt, end_date=end_dt, force_refresh=True)
     except Exception:
-        _logger.exception("Failed to fetch SPY OHLCV for regime signal")
-        return []
+        _logger.exception("Fresh SPY download failed for the regime signal; falling back to the cache")
+        ohlcv = None
+
+    if ohlcv is None or ohlcv.empty:
+        try:
+            ohlcv = dm.get_ohlcv(_SPY_TICKER, "1d", start_date=start_dt, end_date=end_dt)
+        except Exception:
+            _logger.exception("Failed to fetch SPY OHLCV for regime signal")
+            return []
 
     if ohlcv is None or ohlcv.empty:
         _logger.warning("No SPY OHLCV data for %s", target_date)
