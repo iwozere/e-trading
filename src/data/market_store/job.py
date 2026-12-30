@@ -263,9 +263,12 @@ class DailyJob:
         urgent |= {i for i, symbol in current.items() if yahoo_symbol(symbol) in positions}
         stored = self.store.bars(config.SOURCE_YAHOO, sessions[0] - timedelta(days=LOOKBACK_DAYS), last)
         checked: dict[Any, date] = {} if stored.empty else stored.groupby("security_id")["date"].max().to_dict()
-        # Doubts and open positions first, then those checked longest ago: a time or rate limit never skips the same tickers twice.
-        order = sorted(ids | urgent, key=lambda i: (i not in urgent, checked.get(i, date.min), i))
+        # Doubts and open positions first, then those checked longest ago: a limit never skips the same tickers twice. The last
+        # key mixes the alphabet, because a gap at Alpaca covers neighbouring tickers and every night should see a part of it.
+        order = sorted(ids | urgent, key=lambda i: (i not in urgent, checked.get(i, date.min), i * 2_654_435_761 % 2**32))
         symbols = {i: current[i] for i in order if i in current and (i in urgent or i in common)}
+        if not stored.empty:
+            symbols = dict(list(symbols.items())[:max(config.YAHOO_TICKERS_PER_NIGHT, len(urgent))])
         budget = config.YAHOO_FIRST_FILL_BUDGET_S if stored.empty else config.YAHOO_TIME_BUDGET_S
         data = crosscheck.download(symbols, sessions[0] - timedelta(days=7), last, self.yahoo, budget)
         # Settled on what Yahoo says itself; aligning first would hide that Yahoo knows a split.
@@ -276,10 +279,11 @@ class DailyJob:
         mismatches, fine = crosscheck.compare(bars, data, last)
         report.yahoo = {"asked": data.asked, "with_bars": int(data.bars["security_id"].nunique()), "compared": len(mismatches) + len(fine),
                         "different": len(mismatches), "splits_added": len(result.new_splits), "splits_dropped": len(result.not_happened), "bars_added": added, "bars_corrected": corrected, "stopped": data.stopped}
-        in_run = {day.isoformat() for day in sessions}
-        report.doubtful_days = {day.isoformat(): found for day, found in crosscheck.days_in_doubt(bars, data.bars).items() if day.isoformat() in in_run}
+        # Everything stored counts, not only tonight's part, so a day found faulty tonight also settles tickers compared earlier.
+        theirs = self.store.bars(config.SOURCE_YAHOO, sessions[0], last)
+        report.doubtful_days = {day.isoformat(): found for day, found in crosscheck.days_in_doubt(bars, theirs).items()}
         reported = {day for day, state in self.store.sessions().items() if "different" in state}
-        closes = crosscheck.replace_closes(self.store.closes(), bars, data.bars, {day for day in sessions if day.isoformat() in reported | set(report.doubtful_days)})
+        closes = crosscheck.replace_closes(self.store.closes(), bars, theirs, {day for day in sessions if day.isoformat() in reported | set(report.doubtful_days)})
         self.store.save_closes(closes)
         report.yahoo["closes_replaced"] = int(closes["date"].isin(sessions).sum())
         for event_id, reason in result.not_happened.items():

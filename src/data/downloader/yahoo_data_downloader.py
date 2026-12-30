@@ -43,6 +43,19 @@ _logger = setup_logger(__name__)
 # Largest ticker list handed to one yf.download call (it starts one thread per ticker).
 _MAX_BATCH_SYMBOLS = 100
 
+
+class _RateLimitRecorder(logging.Handler):
+    """Notices refused requests: ``yf.download`` only logs them and returns the other tickers."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.ERROR)
+        self.seen = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Remember whether a message reports a rate limit."""
+        if "YFRateLimitError" in record.getMessage():
+            self.seen = True
+
 # ---------------------------------------------------------------------------
 # Shared curl_cffi session
 # ---------------------------------------------------------------------------
@@ -580,6 +593,9 @@ class YahooDataDownloader(BaseDataDownloader):
         """
         if not symbols:
             return {}
+        refused = _RateLimitRecorder()
+        yf_logger = logging.getLogger("yfinance")
+        yf_logger.addHandler(refused)
         try:
             batch = yf.download(
                 symbols,
@@ -600,6 +616,10 @@ class YahooDataDownloader(BaseDataDownloader):
         except Exception:
             _logger.exception("Unadjusted batch download failed for %d symbols", len(symbols))
             return {}
+        finally:
+            yf_logger.removeHandler(refused)
+        if refused.seen:
+            raise YFRateLimitError()
         if batch is None or batch.empty:
             return {}
         results: Dict[str, pd.DataFrame] = {}

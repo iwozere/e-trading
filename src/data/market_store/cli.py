@@ -112,6 +112,11 @@ def _status(args: argparse.Namespace) -> int:
     for day in sorted(states)[-10:]:
         _logger.info("%s: %s, %d securities traded, coverage %.2f%%", day, "complete" if states[day]["complete"] else "INCOMPLETE",
                      states[day]["traded"], 100 * states[day]["coverage"])
+    reports = sorted((store.root / "runs").glob("*.json"))
+    if reports:
+        yahoo = json.loads(reports[-1].read_text(encoding="utf-8")).get("yahoo", {})
+        _logger.info("Last run, Yahoo: %s of %s tickers answered%s", yahoo.get("with_bars", 0), yahoo.get("asked", 0),
+                     f"; INCOMPLETE: {yahoo['stopped']}" if yahoo.get("stopped") else "")
     table = store.holds()
     _logger.info("%d session(s), %d open hold(s), %d event(s)", len(states), int((table["status"] == holds.OPEN).sum()), len(store.events()))
     return 0

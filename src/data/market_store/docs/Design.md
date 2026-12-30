@@ -37,8 +37,10 @@ stock splits between two downloads.
   - a jump without a split, with the same closes at Yahoo: a real move
   - an announced split that neither the prices nor Yahoo show: rejected; if it happens later, it appears as a jump
   - payout rights and warrants without visible effect on the price: accepted
-- **Yahoo in rotation.** All common shares take about 25 minutes. Doubts and open positions come first, then the tickers
-  checked longest ago, so a time limit never skips the same ones every night.
+- **Yahoo in rotation.** Yahoo refused requests after about 9,900 tickers (Pi, 30 December 2026), and other pipelines need
+  it in the same hour. The job asks for 3,000 tickers a night: doubts and open positions first, then those checked longest
+  ago. Everybody is checked every 4 nights, within the 5 sessions that are read again, so no day is missing.
+- **yfinance hides refused requests.** It logs them and returns the rest; the downloader turns that into an error.
 - **Yahoo's split list and prices can disagree.** It may list a split before it restates the older prices, or restate them
   the evening before. Bars that are off by exactly one split ratio are corrected before they are stored. Yahoo also
   restates prices for spin-offs; those stored bars stay restated (example: IP before 2026-12-07).

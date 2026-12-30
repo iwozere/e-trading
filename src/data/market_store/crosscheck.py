@@ -92,6 +92,8 @@ def download(symbols: dict[int, str], start: date, end: date, fetch: Fetch, budg
             if not events.empty:
                 splits.append(events.assign(security_id=names[name], date=events["date"].dt.date))
     data.asked = min(at, len(wanted))
+    if data.stopped is None and len(bars) < config.MIN_YAHOO_ANSWERS * len(wanted):
+        data.stopped = f"only {len(bars)} of {len(wanted)} tickers answered"
     if data.stopped:
         _logger.warning("Yahoo cross-check incomplete: %s", data.stopped)
     if bars:

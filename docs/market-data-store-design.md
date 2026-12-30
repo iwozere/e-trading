@@ -336,6 +336,10 @@ On 17 December about 50 closes are wrong by up to 7%, all of Nasdaq shares and m
 
 A jump within 5 days of a known split was explained with that split, which was then counted twice (RETO, SMX). A split from Yahoo now has to fall on the day of the jump and must not be known already. If Alpaca reports it later, only Alpaca's row counts. Replayed for all 145 jumps since October: 141 are real moves, 1 split is added (AVRX, unknown to Alpaca), 3 stay open. The test stores were filled before this fix; the Pi starts with a new one.
 
+### First fill on the Pi (30 December 2026)
+
+29 minutes. All 782,398 Alpaca bars equal those of the PC. Yahoo refused requests after about 9,900 of 11,909 tickers, and the job reported success anyway. Now refusals are recognised, and a normal night asks Yahoo for 3,000 tickers in rotation. About 2,000 tickers lack Yahoo's bars from 5 October to 22 December; Alpaca's are complete.
+
 ### Not tested yet
 
 - A complete new fill with the final code (its parts were tested separately)

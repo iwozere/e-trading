@@ -185,6 +185,11 @@ def test_rate_limit_stops_after_two_waits():
     assert len(waits) == 2 and data.asked == 0 and data.stopped is not None
 
 
+def test_missing_answers_without_an_error_are_reported():
+    data = crosscheck.download({1: "A", 2: "B"}, DAYS[0], DAYS[-1], fake_yahoo({"A": flat(10)}))
+    assert data.asked == 2 and data.stopped == "only 1 of 2 tickers answered"
+
+
 PRICE = Finding("price:1", 1, "price_mismatch", "differs")
 
 

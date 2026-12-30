@@ -45,7 +45,11 @@ ALERT_REPEAT_DAYS = 7
 ALERT_CHANNELS = ("telegram", "email")
 
 YAHOO_BATCH = 100
-#: About 12 seconds per batch, so a night covers nearly all of the 12,000 common shares; the rest comes first the next night.
+#: Tickers per night. Yahoo refused requests after about 9,900 tickers in 26 minutes (Pi, 2026-12-30), and other pipelines
+#: need Yahoo in the same hour. All 12,000 common shares take 4 nights, within the ``REREAD_SESSIONS`` window, so no day is missing.
+YAHOO_TICKERS_PER_NIGHT = 3_000
+#: Every ticker asked for has traded; fewer answers than this share mean that the download failed without an error.
+MIN_YAHOO_ANSWERS = 0.95
 YAHOO_TIME_BUDGET_S = 2_400.0
 #: The first fill has no time limit from the scheduler.
 YAHOO_FIRST_FILL_BUDGET_S = 5_400.0
@@ -59,7 +63,7 @@ COMPARE_SESSIONS = 5
 DAY_TOLERANCE = 0.003
 #: Share of different closes that makes a whole day doubtful, and the least number of them.
 MAX_DIFFERENT_SHARE = 0.001
-MIN_DIFFERENT = 5
+MIN_DIFFERENT = 3
 #: Yahoo rounds many closes to whole cents.
 CENT_ROUNDING = 0.0051
 

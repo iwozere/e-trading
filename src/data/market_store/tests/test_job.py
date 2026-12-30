@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from src.data.market_store import events as ev
-from src.data.market_store import crosscheck, holds
+from src.data.market_store import config, crosscheck, holds
 from src.data.market_store.job import DailyJob, RunFailed, finished_sessions
 from src.data.market_store.store import MarketStore
 from src.data.market_store.tests.helpers import DAYS, NOW, FakeAlpaca, assets, dividend, fake_yahoo, flat, split
@@ -115,7 +115,7 @@ def test_a_time_limit_does_not_skip_the_same_tickers_every_night(tmp_path: Path,
         evening.run(day)
     evening.positions = {"B"}
     evening.run(DAYS[5])
-    assert asked == ["A", "B", "C", "B"]
+    assert sorted(asked[:3]) == ["A", "B", "C"] and asked[3] == "B"
 
 
 def test_a_day_with_many_different_closes_is_reported_once(tmp_path: Path):
@@ -137,6 +137,16 @@ def test_a_day_with_many_different_closes_is_reported_once(tmp_path: Path):
     evening.run(DAYS[4])
     assert evening.store.closes().empty
     assert evening.store.prices(DAYS[2], DAYS[2])["flags"].tolist() == [0] * 8
+
+
+def test_yahoo_is_asked_for_a_part_every_night_without_gaps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(config, "YAHOO_TICKERS_PER_NIGHT", 2)
+    evening = Evening(tmp_path, {f"T{i}": flat(10) for i in range(8)})
+    evening.start()
+    assert evening.run(DAYS[0]).yahoo["asked"] == 8  # the first fill asks for all
+    assert [evening.run(day).yahoo["asked"] for day in DAYS[1:]] == [2] * 8
+    per_security = evening.store.bars("yahoo", DAYS[0], DAYS[5]).groupby("security_id").size()
+    assert per_security.tolist() == [6] * 8
 
 
 def test_a_doubt_is_held_at_once_and_reported_once_on_the_second_night(tmp_path: Path):
