@@ -1,7 +1,7 @@
 name: Type Check
 
 # Static type-check gate: mypy + pyright must both stay at 0 errors.
-# This reproduces the project's canonical dev environment (a Python 3.13 .venv
+# This reproduces the project's canonical dev environment (a Python 3.14 .venv
 # with the full runtime deps + pandas-stubs) in which both checkers are clean.
 # See scripts/typecheck.py and the [tool.mypy] config in pyproject.toml.
 
@@ -22,10 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Set up Python 3.13
+      - name: Set up Python 3.14
         uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: |
             requirements.txt
