@@ -21,7 +21,9 @@ class _FakeEdgarDownloader:
         self._tickers_file = tickers_file
 
     def download_form10_filings(self, as_of_date=None):
-        return self._filings
+        if self._filings.empty or as_of_date is None:
+            return self._filings
+        return self._filings[self._filings["filed_date"] == str(as_of_date)]
 
     def download_company_tickers(self) -> Path:
         return Path(self._tickers_file)
@@ -157,3 +159,17 @@ def test_run_handles_no_filings(monkeypatch, run_env, company_tickers_file):
     result = run(as_of_date=_TODAY)
 
     assert result == {"filings_seen": 0, "tickers_resolved": 0, "catalysts_upserted": 0}
+
+
+def test_monday_run_scans_friday(monkeypatch, run_env, company_tickers_file):
+    """Monday 2026-12-28 covers Thursday and Friday, not only Sunday."""
+    scanned = []
+
+    class _Recorder(_FakeEdgarDownloader):
+        def download_form10_filings(self, as_of_date=None):
+            scanned.append(as_of_date)
+            return pd.DataFrame()
+
+    monkeypatch.setattr(spinoff_ingest, "EdgarDownloader", lambda: _Recorder(pd.DataFrame(), company_tickers_file))
+    run(as_of_date=date(2026, 12, 28))
+    assert scanned == [date(2026, 12, 24), date(2026, 12, 25)]

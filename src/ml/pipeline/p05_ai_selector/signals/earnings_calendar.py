@@ -1,9 +1,9 @@
-"""Earnings calendar — fetches upcoming earnings dates from FMP and caches monthly."""
+"""Earnings calendar — fetches upcoming earnings dates from Finnhub and caches them per window."""
 
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -16,20 +16,21 @@ from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
 
-_FMP_STABLE_URL = "https://financialmodelingprep.com/stable/earning-calendar"
+# FMP's calendar (used until 2026-12) needs a higher plan for date ranges; its old path returned 404 for months.
+_FINNHUB_CALENDAR_URL = "https://finnhub.io/api/v1/calendar/earnings"
 _CACHE_TTL_HOURS = 24
 
 try:
-    from config.donotshare.donotshare import FMP_API_KEY
+    from config.donotshare.donotshare import FINNHUB_API_KEY
 except ImportError:
-    FMP_API_KEY = None
+    FINNHUB_API_KEY = None
 
 
 class EarningsCalendar:
-    """Fetches and caches the FMP earnings calendar."""
+    """Fetches and caches the market-wide earnings calendar."""
 
     def __init__(self, api_key: str | None = None, cache_dir: Path | None = None):
-        self._api_key = api_key or FMP_API_KEY
+        self._api_key = api_key or FINNHUB_API_KEY
         self._cache_dir = cache_dir or EARNINGS_CACHE_DIR
 
     def get_earnings_within_days(
@@ -49,8 +50,6 @@ class EarningsCalendar:
         Returns:
             Dict mapping ticker → nearest earnings date (may be empty on failure).
         """
-        from datetime import timedelta
-
         end_date = as_of_date + timedelta(days=window_days)
         calendar_df = self._get_calendar(as_of_date, end_date)
         if calendar_df.empty:
@@ -80,7 +79,8 @@ class EarningsCalendar:
 
     def _get_calendar(self, start: date, end: date) -> pd.DataFrame:
         """Return cached or freshly fetched calendar for the given date range."""
-        cache_key = f"{start.strftime('%Y-%m')}.csv.gz"
+        # Both dates are in the key: P05 and the position manager ask for different windows.
+        cache_key = f"{start.isoformat()}_{end.isoformat()}.csv.gz"
         cache_file = self._cache_dir / cache_key
 
         if self._is_cache_fresh(cache_file):
@@ -90,40 +90,46 @@ class EarningsCalendar:
             except Exception:
                 _logger.exception("EarningsCalendar: error reading cache %s", cache_file)
 
-        df = self._fetch_from_fmp(start, end)
-        if not df.empty:
+        df, complete = self._fetch_calendar(start, end)
+        if complete and not df.empty:
             self._write_cache(cache_file, df)
         return df
 
-    def _fetch_from_fmp(self, start: date, end: date) -> pd.DataFrame:
-        """Fetch earnings calendar from FMP stable API."""
+    def _fetch_calendar(self, start: date, end: date) -> Tuple[pd.DataFrame, bool]:
+        """
+        Fetch the market-wide earnings calendar from Finnhub, one request per day.
+
+        Finnhub cuts long answers, so a busy week in one request would lose names.
+
+        Args:
+            start: First day (inclusive).
+            end: Last day (inclusive).
+
+        Returns:
+            Rows with at least ``symbol`` and ``date``, and whether every day was fetched.
+        """
         if not self._api_key:
-            _logger.warning("EarningsCalendar: no FMP API key — returning empty")
-            return pd.DataFrame()
-        try:
-            resp = requests.get(
-                _FMP_STABLE_URL,
-                params={
-                    "apikey": self._api_key,
-                    "from": start.isoformat(),
-                    "to": end.isoformat(),
-                },
-                timeout=30,
-            )
-            if resp.status_code in (402, 404):
-                _logger.warning("EarningsCalendar: FMP returned %d — returning empty", resp.status_code)
-                return pd.DataFrame()
-            resp.raise_for_status()
-            data = resp.json()
-            if not data:
-                return pd.DataFrame()
-            return pd.DataFrame(data)
-        except requests.exceptions.RequestException:
-            _logger.exception("EarningsCalendar: HTTP error fetching calendar")
-            return pd.DataFrame()
-        except Exception:
-            _logger.exception("EarningsCalendar: unexpected error")
-            return pd.DataFrame()
+            _logger.warning("EarningsCalendar: no Finnhub API key — returning empty")
+            return pd.DataFrame(), False
+        rows: List[Dict[str, Any]] = []
+        failed: List[str] = []
+        for offset in range((end - start).days + 1):
+            day = (start + timedelta(days=offset)).isoformat()
+            try:
+                resp = requests.get(
+                    _FINNHUB_CALENDAR_URL,
+                    params={"from": day, "to": day},
+                    headers={"X-Finnhub-Token": self._api_key},
+                    timeout=30,
+                )
+                resp.raise_for_status()
+                rows.extend(resp.json().get("earningsCalendar") or [])
+            except (requests.exceptions.RequestException, ValueError, AttributeError) as exc:
+                _logger.debug("EarningsCalendar: %s failed: %s", day, exc)
+                failed.append(day)
+        if failed:
+            _logger.error("EarningsCalendar: Finnhub did not serve %s — earnings dates are incomplete", ", ".join(failed))
+        return pd.DataFrame(rows), not failed
 
     def _is_cache_fresh(self, cache_file: Path) -> bool:
         """Return True if the cache file exists and was written within the TTL."""

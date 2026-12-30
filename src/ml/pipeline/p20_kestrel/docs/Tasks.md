@@ -197,6 +197,10 @@ See [Code-Review-2026-07-03.md](Code-Review-2026-07-03.md) for full details.
 
 ## Known Issues
 
+- Sleeve C before 2026-12-29 rejected most stocks because of empty cached bars (missing averages counted as "below"); fixed in
+  `UnifiedCache`, and missing averages are now reported as `dma_missing`
+- `_regime_allows_new_entry()` uses the latest stored SPY signal without checking its age
+
 - GDELT GKG alias fuzzy matching at 0.93 threshold may miss 2-char ticker typos
 - Wikipedia article resolution covers ~57% of the watchlist from tickers alone (more with alias-table legal names); unresolved tickers simply have no `wiki` component
 - `EdgarDownloader.download_form4_filings()` downloads ALL form 4s for a date — large payload on busy days

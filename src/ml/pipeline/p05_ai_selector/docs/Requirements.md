@@ -25,7 +25,8 @@
 
 - `ANTHROPIC_API_KEY` — needed only for the API fallback; in `src/config/provider_config._KNOWN_KEYS`
 - `CLAUDE_BACKEND` — `auto` (default), `cli` or `api`; see `src/common/llm/README.md`
-- `FMP_API_KEY` — optional (falls back to static CSV for Russell 3000; skips earnings on missing)
+- `FMP_API_KEY` — optional (falls back to static CSV for Russell 3000)
+- `FINNHUB_API_KEY` — optional (earnings calendar; no earnings flags when missing)
 - `DATA_CACHE_DIR` — from `config/donotshare/donotshare.py`
 
 ## System Requirements

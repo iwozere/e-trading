@@ -37,6 +37,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, Protocol
 
+import pandas as pd
+
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -53,6 +55,9 @@ _logger = setup_logger(__name__)
 
 _JOB_NAME = "spinoff_ingest"
 _AMENDMENT_SUFFIX = "/A"
+# The job runs Monday-Friday: scanning only yesterday made Monday read Sunday and lose Friday's filings. The overlap
+# also covers holidays and days the EDGAR index did not list yet (the catalyst upsert is idempotent).
+_LOOKBACK_DAYS = 4
 
 
 class _TickerFileSource(Protocol):
@@ -90,24 +95,25 @@ def _build_cik_to_ticker(edgar: _TickerFileSource) -> Dict[str, str]:
 
 def run(as_of_date: date | None = None) -> Dict[str, Any]:
     """
-    Scan yesterday's EDGAR quarterly index for new Form 10 spin-off registrations.
+    Scan the last days of EDGAR's quarterly index for new Form 10 spin-off registrations.
 
     Args:
         as_of_date: Date label for this run (defaults to today). The EDGAR
-            scan itself always looks at (as_of_date - 1 day), matching the
-            cadence filings_ingest.py already uses for 8-K/13D-G.
+            scan covers the weekdays of the ``_LOOKBACK_DAYS`` days before it.
 
     Returns:
         Summary dict.
     """
     target_date = as_of_date or date.today()
-    filing_date = target_date - timedelta(days=1)
-    _logger.info("Spin-off ingest for %s (scanning EDGAR filings from %s)", target_date, filing_date)
+    window = [target_date - timedelta(days=n) for n in range(_LOOKBACK_DAYS, 0, -1)]
+    filing_dates = [d for d in window if d.weekday() < 5]
+    _logger.info("Spin-off ingest for %s (scanning EDGAR filings from %s)", target_date, ", ".join(map(str, filing_dates)))
     start_job_run(_JOB_NAME, target_date)
 
     try:
         edgar = EdgarDownloader()
-        filings = edgar.download_form10_filings(as_of_date=filing_date)
+        frames = [f for f in (edgar.download_form10_filings(as_of_date=d) for d in filing_dates) if not f.empty]
+        filings = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
         if filings.empty:
             finish_job_run(_JOB_NAME, target_date, status="ok", rows_out=0)

@@ -327,8 +327,8 @@ def run(repo: Any, edgar: Any, as_of_date: Optional[date] = None, lookback_days:
         repo: A `P22Repo`-shaped object.
         edgar: An `EdgarDownloader`-shaped object (`efts_filings_search`, `fetch_filing_document`).
         as_of_date: End of the scan window (inclusive). Defaults to yesterday.
-        lookback_days: Window width — a daily job only needs 1, but this allows a wider backfill
-            call without a separate code path.
+        lookback_days: Window width. The daily job overlaps its previous runs (weekends, EFTS failures);
+            filings already stored are skipped and not counted in `positions_written`.
 
     Returns:
         Summary dict — `filings_matched`, `positions_written`, `rejection_breakdown`.
@@ -352,8 +352,10 @@ def run(repo: Any, edgar: Any, as_of_date: Optional[date] = None, lookback_days:
 
     positions_written = 0
     skip_reasons: Counter = Counter()
+    # The daily window overlaps earlier runs: only filings not stored yet are fetched and counted.
+    stored_accessions = {url.split("/")[-2] for url in repo.list_activist_position_source_urls(start) if url.count("/") >= 2}
 
-    _logger.info("Activist-position scan %s..%s: %d filings to fetch", start, end, len(hits))
+    _logger.info("Activist-position scan %s..%s: %d filings matched", start, end, len(hits))
     for done, hit in enumerate(hits, start=1):
         if done % 250 == 0:
             _logger.info("Activist-position scan %s..%s: %d/%d filings processed", start, end, done, len(hits))
@@ -365,6 +367,9 @@ def run(repo: Any, edgar: Any, as_of_date: Optional[date] = None, lookback_days:
         ciks_in_hit = src.get("ciks") or []
         if not accession or canonical_form is None or not filename or not ciks_in_hit:
             skip_reasons["malformed_hit"] += 1
+            continue
+        if accession.replace("-", "") in stored_accessions:
+            skip_reasons["already_ingested"] += 1
             continue
 
         doc_text = edgar.fetch_filing_document(ciks_in_hit[0], accession, filename)

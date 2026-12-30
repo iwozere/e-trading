@@ -482,6 +482,12 @@
 
 ### Cache System Issues
 
+#### Empty daily bars — fixed 2026-12-29
+- **Issue**: Yahoo batches share one date index, so symbols were cached with rows without prices; one such row made every later TA-Lib average NaN and hid months-long gaps
+- **Fix**: `UnifiedCache` drops bars without a close on write and read (daily: one row per day); the DataManager gap check then refetches the hole
+- **Open**: holes of 8 days or less are not refetched; 16 symbols still hold `mock` provider data for 2020–2025 (list in `docs/production-review-2026-12-30.md`)
+- **Priority**: Medium
+
 #### Cache File Corruption
 - **Issue**: Occasional corruption of gzip compressed files
 - **Impact**: Data retrieval failures for specific files

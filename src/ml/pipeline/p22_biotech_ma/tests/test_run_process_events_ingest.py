@@ -68,11 +68,27 @@ def test_backfill_scans_each_business_day_and_records_failed_days():
     }
 
 
-def test_no_dates_runs_the_single_daily_scan():
-    daily = {"filings_scanned": 1, "candidates_written": 0, "rejection_breakdown": {}}
-    with patch(f"{_MODULE}.setup_run_logging"), patch(f"{_MODULE}.EdgarDownloader"), \
+class _Monday(date):
+    """`date` whose today() is Monday 2026-12-28."""
+
+    @classmethod
+    def today(cls):
+        return cls(2026, 12, 28)
+
+
+def test_daily_run_on_monday_covers_friday():
+    empty = {"filings_scanned": 0, "candidates_written": 0, "rejection_breakdown": {}}
+    with patch(f"{_MODULE}.setup_run_logging"), patch(f"{_MODULE}.EdgarDownloader"), patch(f"{_MODULE}.date", _Monday), \
             patch(f"{_MODULE}.DatabaseService", return_value=_db_service()), \
-            patch(f"{_MODULE}.run_process_events", return_value=daily) as scan:
-        assert job.run() == daily
-    scan.assert_called_once()
-    assert "as_of_date" not in scan.call_args.kwargs
+            patch(f"{_MODULE}.run_process_events", return_value=empty) as scan:
+        result = job.run()
+    assert [c.kwargs["as_of_date"] for c in scan.call_args_list] == [date(2026, 12, 24), date(2026, 12, 25)]
+    assert result["days_failed"] == []
+
+
+def test_daily_run_fails_when_efts_serves_no_day():
+    with patch(f"{_MODULE}.setup_run_logging"), patch(f"{_MODULE}.EdgarDownloader"), patch(f"{_MODULE}.date", _Monday), \
+            patch(f"{_MODULE}.DatabaseService", return_value=_db_service()), \
+            patch(f"{_MODULE}.run_process_events", side_effect=EftsUnavailableError("down")):
+        with pytest.raises(EftsUnavailableError):
+            job.run()
