@@ -3,7 +3,7 @@
 **Target Platform:** Raspberry Pi 3B+ or 4  
 **OS:** Raspberry Pi OS Bookworm (64-bit recommended)  
 **Project Path:** `/opt/apps/e-trading`  
-**Python:** 3.13 (venv at `/opt/apps/e-trading/.venv`)
+**Python:** 3.14 (venv at `/opt/apps/e-trading/.venv`)
 
 ## Related Documentation
 - **[Submodule Reference](../SUBMODULES.md)** — All submodules and their responsibilities
@@ -52,7 +52,7 @@ Web UI available at `http://<pi-ip>:5003` after `trading-webui.service` starts.
 | RAM | 4 GB | 8 GB |
 | SD Card | 16 GB | 32 GB (Class 10 / A1) |
 | OS | Raspberry Pi OS Bullseye | Raspberry Pi OS Bookworm |
-| Python | 3.9+ | 3.11+ |
+| Python | 3.14 | 3.14 |
 
 ---
 

@@ -203,7 +203,7 @@ pip install -r requirements-dev.txt
 ### Using conda
 ```bash
 # Create conda environment
-conda create -n e-trading python=3.11
+conda create -n e-trading python=3.14
 conda activate e-trading
 
 # Install dependencies

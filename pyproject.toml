@@ -5,7 +5,7 @@ build-backend = "setuptools.backends.legacy:build"
 [project]
 name = "e-trading"
 version = "0.1.0"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = []
 
 [tool.setuptools.packages.find]
@@ -17,7 +17,7 @@ include = ["src*", "config*"]
 
 [tool.ruff]
 line-length = 180
-target-version = "py311"
+target-version = "py314"
 exclude = [".venv", "__pycache__", "build", "dist"]
 
 [tool.ruff.lint]
