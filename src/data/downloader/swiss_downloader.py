@@ -87,9 +87,9 @@ Classes:
 import re
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Union
 from xml.etree import ElementTree as ET
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -209,8 +209,8 @@ class SwissDownloader(BaseDataDownloader):
     def __init__(
         self,
         cache_dir: Union[str, Path] | None = None,
-        zefix_username: Optional[str] = None,
-        zefix_password: Optional[str] = None,
+        zefix_username: str | None = None,
+        zefix_password: str | None = None,
     ):
         """
         Initialize the Swiss downloader.
@@ -244,7 +244,7 @@ class SwissDownloader(BaseDataDownloader):
 
     def get_ohlcv(
         self, symbol: str, interval: str, start_date: datetime, end_date: datetime, **kwargs: Any
-    ) -> Optional[pd.DataFrame]:
+    ) -> pd.DataFrame | None:
         """
         Not applicable — SwissDownloader has no price-data source. Always returns None.
 
@@ -283,7 +283,7 @@ class SwissDownloader(BaseDataDownloader):
         """
         items: List[Dict[str, Any]] = []
         page = 0
-        total_count: Optional[int] = None
+        total_count: int | None = None
         while total_count is None or len(items) < total_count:
             self._throttle()
             query = {**params, "pageNumber": page, "pageSize": _SHELDON_PAGE_SIZE}
@@ -319,7 +319,7 @@ class SwissDownloader(BaseDataDownloader):
             sale_total_voting_rate, below_threshold_voting_rate,
             beneficial_names, shareholder_names, trigger_comment.
         """
-        target_date = as_of_date or (datetime.now(timezone.utc).date() - timedelta(days=1))
+        target_date = as_of_date or (datetime.now(UTC).date() - timedelta(days=1))
         date_str = str(target_date)
         dest = self._ser_dir / "significant_shareholders" / f"{date_str}.csv.gz"
 
@@ -360,7 +360,7 @@ class SwissDownloader(BaseDataDownloader):
             security_description. An unrecognized action/role code comes back
             as its raw code string (logged), never raises.
         """
-        target_date = as_of_date or (datetime.now(timezone.utc).date() - timedelta(days=1))
+        target_date = as_of_date or (datetime.now(UTC).date() - timedelta(days=1))
         date_str = str(target_date)
         dest = self._ser_dir / "management_transactions" / f"{date_str}.csv.gz"
 
@@ -396,7 +396,7 @@ class SwissDownloader(BaseDataDownloader):
             DataFrame with columns: filing_id, date, notice_type, contact,
             title, isin.
         """
-        target_date = as_of_date or (datetime.now(timezone.utc).date() - timedelta(days=1))
+        target_date = as_of_date or (datetime.now(UTC).date() - timedelta(days=1))
         date_str = str(target_date)
         dest = self._ser_dir / "official_notices" / f"{date_str}.csv.gz"
 
@@ -481,7 +481,7 @@ class SwissDownloader(BaseDataDownloader):
             _logger.info("No new %s RSS items (feed returned %d, all already cached)", feed_name, len(items))
             return existing
 
-        fetched_at = datetime.now(timezone.utc).isoformat()
+        fetched_at = datetime.now(UTC).isoformat()
         new_rows = [self._ser_rss_item_to_row(feed_name, it, fetched_at) for it in new_items]
         new_df = pd.DataFrame(new_rows, columns=columns)  # type: ignore[arg-type]
         combined = pd.concat([existing, new_df], ignore_index=True)
@@ -649,7 +649,7 @@ class SwissDownloader(BaseDataDownloader):
         return data
 
 
-def _yyyymmdd_to_iso(value: Any) -> Optional[str]:
+def _yyyymmdd_to_iso(value: Any) -> str | None:
     """Convert a sheldon-style YYYYMMDD int (e.g. 20260907, or falsy/0 for "unset") to ISO date string."""
     if not value:
         return None
@@ -713,7 +713,7 @@ def _flatten_official_notice(item: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _parse_management_transaction_rss(description: str) -> Dict[str, Optional[str]]:
+def _parse_management_transaction_rss(description: str) -> Dict[str, str | None]:
     """
     Best-effort parse of a Management Transactions RSS description into
     structured fields. Returns all-None values (rather than raising) if the

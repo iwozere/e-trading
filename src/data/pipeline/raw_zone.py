@@ -28,7 +28,7 @@ import gzip
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -89,7 +89,7 @@ def write(
     file_path = partition_dir / f"{content_hash}.json.gz"
     manifest_path = partition_dir / f"{content_hash}.manifest.json"
 
-    known_from = datetime.now(timezone.utc)
+    known_from = datetime.now(UTC)
 
     if file_path.exists():
         _logger.debug(
@@ -259,7 +259,7 @@ def iter_partitions_before(source: str, before_date: date, *, lookback_days: int
             yield read(payload_file)
 
 
-def read_latest_partition_with_manifest(source: str, *, root: Path | None = None) -> "list[tuple[Any, dict[str, Any]]]":
+def read_latest_partition_with_manifest(source: str, *, root: Path | None = None) -> list[tuple[Any, dict[str, Any]]]:
     """
     Like `read_latest_partition`, but pairs each payload with its full
     manifest dict (`source`, `entity`, `as_of_date`, `content_hash`,
@@ -277,7 +277,7 @@ def read_latest_partition_with_manifest(source: str, *, root: Path | None = None
     if latest_dir is None:
         return []
 
-    results: "list[tuple[Any, dict[str, Any]]]" = []
+    results: list[tuple[Any, dict[str, Any]]] = []
     for manifest_path in latest_dir.glob("*.manifest.json"):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         payload_path = manifest_path.with_suffix("").with_suffix(".json.gz")

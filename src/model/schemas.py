@@ -223,7 +223,7 @@ class DataCacheConfig:
         cache_dir: Union[str, Path] = DATA_CACHE_DIR,
         max_cache_size_gb: float = 10.0,
         compression: str = "snappy",
-        partition_by: Optional[list[Any]] = None,
+        partition_by: list[Any] | None = None,
     ):
         self.cache_dir = Path(cache_dir)
         self.max_cache_size_gb = max_cache_size_gb

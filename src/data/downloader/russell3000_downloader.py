@@ -21,7 +21,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import List, cast
+from typing import List
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))

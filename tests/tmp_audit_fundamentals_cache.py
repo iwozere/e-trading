@@ -63,7 +63,7 @@ def main() -> int:
 
     symbols_dir = Path(args.cache_dir) / "fundamentals"
     if not symbols_dir.is_dir():
-        print("No fundamentals directory: %s" % symbols_dir)
+        print(f"No fundamentals directory: {symbols_dir}")
         return 1
 
     dirs = sorted(p for p in symbols_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
@@ -130,7 +130,7 @@ def main() -> int:
             w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["symbol", "bucket"])
             w.writeheader()
             w.writerows(rows)
-        print("Wrote %s" % out_path.resolve())
+        print(f"Wrote {out_path.resolve()}")
     return 0
 
 

@@ -9,7 +9,6 @@ FMP install can not take the ``DataManager`` (and its ~150 callers) down with it
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from src.data.fmp_pipeline.datamanager_adapter.adapter import FmpOhlcvAdapter
 from src.data.fmp_pipeline.datamanager_adapter.fmp_store import FmpStore
@@ -26,7 +25,7 @@ def default_data_root() -> Path:
     return Path(DATA_CACHE_DIR) / "fmp-data"
 
 
-def load_adapter(config_path: Optional[Path] = None) -> Optional[FmpOhlcvAdapter]:
+def load_adapter(config_path: Path | None = None) -> FmpOhlcvAdapter | None:
     """
     Return the configured adapter, or ``None`` when it is disabled or cannot be opened.
 

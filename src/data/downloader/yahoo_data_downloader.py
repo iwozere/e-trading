@@ -26,7 +26,8 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, cast
+
 import pandas as pd
 import yfinance as yf
 from curl_cffi import requests as curl_requests
@@ -98,7 +99,7 @@ def get_shared_session() -> curl_requests.Session:
 _PARTIAL_INFO_RETRY_DELAY_S = 1.0
 
 
-def _is_partial_info(info: Optional[Dict[str, Any]]) -> bool:
+def _is_partial_info(info: Dict[str, Any] | None) -> bool:
     """
     Tell whether ticker.info holds only the v7 quote because quoteSummary failed.
 
@@ -990,7 +991,7 @@ class YahooDataDownloader(BaseDataDownloader):
     def download_multiple_symbols(
         self,
         symbols: List[str],
-        download_func: Optional[Any] = None,
+        download_func: Any | None = None,
         interval: str = "1d",
         start_date: datetime | None = None,
         end_date: datetime | None = None,

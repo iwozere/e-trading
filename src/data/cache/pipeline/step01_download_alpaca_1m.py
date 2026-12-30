@@ -28,7 +28,6 @@ Usage:
 
 import sys
 from pathlib import Path
-from typing import Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -60,7 +59,7 @@ class AlpacaPipelineDownloader:
     - Progress tracking
     """
 
-    def __init__(self, cache_dir: Optional[str] = None):
+    def __init__(self, cache_dir: str | None = None):
         """
         Initialize the pipeline downloader.
 

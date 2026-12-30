@@ -44,7 +44,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import pandas as pd
 
@@ -252,7 +252,7 @@ class AnnualDataDownloader:
         tickers: List[str],
         timeframes: List[str],
         start_year: int,
-        end_year: Optional[int] = None,
+        end_year: int | None = None,
         force_refresh: bool = False,
         delay: float = 0.5,
     ) -> List[Dict[str, Any]]:
