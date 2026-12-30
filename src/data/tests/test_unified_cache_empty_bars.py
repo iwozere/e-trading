@@ -53,3 +53,14 @@ def test_intraday_rows_of_one_day_are_kept(tmp_path):
     cache.put(_bars(pd.date_range("2026-03-02 14:00", periods=6, freq="h")), "AAA", "1h", _START, _END)
     stored = cache.get("AAA", "1h", _START, _END)
     assert stored is not None and len(stored) == 6
+
+
+def test_new_daily_bar_replaces_old_bar_with_later_clock_time(tmp_path):
+    """A fresh 00:00 bar wins over a stale 05:00 bar of the same day."""
+    cache = UnifiedCache(cache_dir=str(tmp_path))
+    stale = _bars(pd.DatetimeIndex(["2026-12-28 05:00"])).assign(close=1.0)
+    fresh = _bars(pd.DatetimeIndex(["2026-12-28 00:00"])).assign(close=2.0)
+    cache.put(stale, "AAA", "1d", _START, _END)
+    cache.put(fresh, "AAA", "1d", _START, _END)
+    stored = cache.get("AAA", "1d", _START, _END)
+    assert stored is not None and stored["close"].tolist() == [2.0]

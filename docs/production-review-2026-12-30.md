@@ -1,12 +1,12 @@
 # Production log and pipeline review, 30 December 2026
 
-Covers the prod logs from 19 to 29 December 2026. All fixes are on main; they are not on the Pi until the commands under "What to run on the Pi" have been run.
+Covers the prod logs from 19 to 29 December 2026. The first fixes went live on the Pi on 30 December; see "Follow-up on 30 December" for the rest.
 
 ## Summary
 
 - No scheduler job failed or timed out between 22 and 29 December. The real faults were silent: jobs reported success with missing data.
 - The worst fault was in the shared price cache. Empty price rows disabled the 200-day average for most stocks, which made Kestrel's momentum screen and its market-regime switch unreliable.
-- Nine faults are fixed and tested. The one-off repairs on the Pi are listed under "What to run".
+- Nine faults are fixed and tested. The price cache has been repaired (see "Follow-up").
 - Of the pipelines in the signal ledger, only P05 has a positive verdict. P17 and P19 lose money on paper.
 
 ## Faults fixed
@@ -15,7 +15,7 @@ Covers the prod logs from 19 to 29 December 2026. All fixes are on main; they ar
 |---|---|---|---|
 | 1 | Empty price rows in the shared cache. Yahoo batches share one date index, so a stock got an empty row for any day only another symbol traded. New empty rows also overwrote good prices. | 375 of 400 sampled files affected. About half of the live stocks had lost January to July 2026. In a sample of 279, only 13 had a 200-day average. | Empty rows are dropped on download, write and read. The existing gap check then downloads the missing months again. |
 | 2 | Kestrel's momentum screen (Sleeve C) counted a missing average as "below average". | 3 to 4 of 6,180 stocks passed the trend filters on 28 and 29 December. | Fixed by 1. Missing data is now its own rejection reason, `dma_missing`. |
-| 3 | P24 asked Yahoo for about 5,100 stocks in one call, one thread each. | "Can't start new thread" almost every weekday night since early November, then rate limits and stale prices. | Batches of 250. |
+| 3 | P24 asked Yahoo for about 5,100 stocks in one call, one thread each. | "Can't start new thread" almost every weekday night since early November, then rate limits and stale prices. | Smaller batches. |
 | 4 | Three jobs scanned only "yesterday" and ran Monday to Friday: P22 activist positions, P22 process events, P20 spin-offs. | Friday's SEC filings were never read. | Each run now covers the last 4 days without counting a filing twice. |
 | 5 | P05's earnings calendar used an FMP address that no longer exists. | No earnings warnings in P05 (checked 10 November, 1 and 29 December) or in the position manager. | Moved to Finnhub. |
 | 6 | SEC search errors (HTTP 500) were swallowed. | Incomplete results looked complete; worst from 23 to 25 December. | More retries, a second pass, and an error in the log if results are still incomplete. |
@@ -33,12 +33,11 @@ Two dated effects of fault 1:
 - Affected test groups passed after the cache fix: 1,913 tests. One more test was added afterwards, and its file passed (13).
 - The project-wide type check (mypy and pyright) passed, and flake8 was clean on the changed files.
 - Live: the Finnhub calendar returned correct dates, a split Yahoo batch returned 600 of 600 symbols, and three damaged stocks healed from about 120 to about 498 daily prices on a temporary copy.
-- Not tested live: the SEC search retries. Nothing has run on the Pi yet.
+- Not tested live: the SEC search retries.
 
 ## Still open
 
-- **Fake prices in the prod cache.** 16 symbols hold generated "mock" prices for 2020 to 2024 and most or all of 2025, written on 9 September 2025: GOOG, IONQ, LULU, MASI, MRNA, NFLX, NVDA, PFE, PSNY, QBTS, QTUM, RPD, SMCI, TSLA, VT, VUSD. NVDA "closed" at 4,530 in 2024. Anything that reads these files for more than one year back is wrong for these names. I changed nothing here; it needs your decision.
-- **Single missing days** (for example 24 July and 22 September 2026) stay missing. The gap check only looks for holes longer than 8 days.
+- **Single missing days**: the gap check only looks for holes longer than 8 days, so a new single-day hole will not heal by itself.
 - **Requests for prices before a stock was listed** cause about 2,000 error lines a week. The cache does not remember a first available date.
 - **Dead or renamed tickers** (ROKU, TECH, KVUE, ACLX, CCRN, XOMA and others) return no data. The universe needs a clean-up.
 - **External and temporary:** Yahoo outage on 24 December, FRED 502 errors, and rate limits at ClinicalTrials.gov, FMP, NewsAPI and Finnhub.
@@ -62,22 +61,29 @@ Ledger figures are the average return above the benchmark after 10 trading days,
 
 P05, P17, P20 and P24 results up to now include days with damaged prices, so treat their past numbers with some caution.
 
-## What to run on the Pi
+## Follow-up on 30 December
 
-Not between 05:30 and 08:00 UTC on a weekday.
+- **Price cache repaired.** Full daily history was downloaded again for 6,669 of 6,921 symbols and written to the Pi. Active symbols
+  without any missing trading day: 6,413 of 6,503 (before: 194 of 6,313). The other 252 symbols are delisted, renamed or unknown to Yahoo.
+- **Fake prices deleted.** 480 generated files of 16 symbols, including 5m, 15m, 1h and 4h files. 14 symbols have real daily prices
+  again. MASI and VUSD no longer exist on Yahoo. Fake intraday files were not replaced.
+- **Backup** of the old daily files: `D:\data-cache-backup-2026-12-30` on the dev PC.
+- **"Too many open files"** in the manual price run: every ticker in a Yahoo batch left connections open. Batches are now 100 symbols and
+  are cleaned up after each one.
+- **Correction to fault 1:** if a day had two rows with different clock times, the older row could win. The new row now always wins.
+- **SPY** is downloaded fresh for the Kestrel regime check; before, a price up to 8 days old was accepted.
+- **P18 stopped.** Its run also fetched the insider filings P17 needs at 08:00 UTC, so the new job `P15 Morning Filings` (07:00 UTC,
+  Tuesday to Saturday) does that now. P05 is unchanged and keeps reading the last P18 result.
+
+To switch the jobs on the Pi after a pull:
 
 ```bash
 cd /opt/apps/e-trading
-git pull
-.venv/bin/python src/ml/pipeline/p22_biotech_ma/jobs/run_activist_positions_ingest.py --lookback-days 60
-.venv/bin/python src/ml/pipeline/p22_biotech_ma/jobs/run_process_events_ingest.py --start 2026-10-30
-.venv/bin/python src/ml/pipeline/p20_kestrel/jobs/run_ingest_eod.py
+.venv/bin/python src/data/pipeline/register_jobs.py --category p18
+.venv/bin/python src/data/pipeline/register_jobs.py --category p15
 ```
 
-The two P22 lines recover the lost Friday filings of the last 60 days; use an earlier date to go further back. The last line repairs the price cache for the Kestrel stocks. It downloads several months for about half of them, so its first run will be slow, and running it by hand avoids the scheduler's time limit. Spin-off filings from before the fix cannot be backfilled: that job has no date option.
+## Decisions on 30 December
 
-Next day, check the Kestrel log: `dma_missing` in the Sleeve C line should be small.
-
-## Reminder: EODHD
-
-The EODHD data is final up to 18 December. Two steps were still open in my notes: copy it to the backup disk and cancel the plan, which was due on 22 December.
+- EODHD: backup made and plan cancelled.
+- P05, P17 and P19 stay as they are for now. P18 is stopped.

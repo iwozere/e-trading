@@ -209,6 +209,10 @@ class UnifiedCache:
                     # Merge with existing year data to avoid overwriting
                     existing = self._load_year_data(symbol, timeframe, year, data_type)
                     if existing is not None and not existing.empty:
+                        if timeframe == "1d" and data_type == "ohlcv" and isinstance(existing.index, pd.DatetimeIndex):
+                            # Clock times differ by source (00:00, 05:00): the new bar replaces the old one of its day.
+                            new_days = pd.DatetimeIndex(year_data.index).normalize()
+                            existing = existing[~existing.index.normalize().isin(new_days)]
                         year_data = pd.concat([existing, year_data])
                         year_data = year_data[~year_data.index.duplicated(keep="last")].sort_index()
                         year_data = self._drop_empty_bars(year_data, timeframe, data_type)

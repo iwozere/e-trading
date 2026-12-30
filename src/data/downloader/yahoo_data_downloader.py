@@ -20,6 +20,7 @@ Classes:
 - YahooDataDownloader: Main class for interacting with Yahoo Finance and managing data downloads
 """
 
+import gc
 import logging
 import os
 import threading
@@ -39,7 +40,7 @@ from src.notification.logger import setup_logger
 _logger = setup_logger(__name__)
 
 # Largest ticker list handed to one yf.download call (it starts one thread per ticker).
-_MAX_BATCH_SYMBOLS = 250
+_MAX_BATCH_SYMBOLS = 100
 
 # ---------------------------------------------------------------------------
 # Shared curl_cffi session
@@ -419,11 +420,14 @@ class YahooDataDownloader(BaseDataDownloader):
 
         Requests above ``_MAX_BATCH_SYMBOLS`` are split: ``yf.download`` starts one OS thread per ticker up
         front, so ~5,000 tickers in one call fail with "can't start new thread" (P24, every night until 2026-12).
+        Each of those threads also leaves a connection and cache-database handles open until garbage collection, so
+        they are collected after every batch; otherwise a shell with the usual 1,024 open-file limit runs out.
         """
         if len(symbols) > _MAX_BATCH_SYMBOLS:
             combined: Dict[str, pd.DataFrame] = {}
             for i in range(0, len(symbols), _MAX_BATCH_SYMBOLS):
                 combined.update(self.get_ohlcv_batch(symbols[i : i + _MAX_BATCH_SYMBOLS], interval, start_date, end_date))
+                gc.collect()
             return combined
 
         try:

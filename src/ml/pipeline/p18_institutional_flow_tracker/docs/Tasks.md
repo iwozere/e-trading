@@ -1,5 +1,7 @@
 # Tasks
 
+**Stopped 2026-12-30** — see the README. Redesign the score before restarting.
+
 ## Implementation Status
 
 ### ✅ COMPLETED
