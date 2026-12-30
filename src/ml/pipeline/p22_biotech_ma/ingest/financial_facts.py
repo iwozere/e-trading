@@ -232,7 +232,7 @@ def extract_fact_series(companyfacts: Dict[str, Any], cik: str, metric: str) -> 
         existing = by_period.get(period_end)
         if existing is not None:
             if existing["val"] != val:
-                _logger.warning(
+                _logger.debug(  # ~75,000 a week, the same list every day: known limitation, not a fault
                     "Possible restatement for metric=%s cik=%s period_end=%s: value changed from %s "
                     "(filed %s) to %s (filed %s) — not written, see module docstring's known limitation",
                     metric, cik, period_end, existing["val"], existing["filed"], val, filed_raw,

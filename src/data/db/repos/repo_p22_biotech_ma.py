@@ -898,6 +898,15 @@ class P22Repo:
         self.session.flush()
         return row.position_id
 
+    def list_activist_position_source_urls(self, filed_from: date) -> set[str]:
+        """`source_url` of every position filed on or after `filed_from` — lets the daily 13D/G job re-scan an
+        overlapping window without re-fetching, or re-announcing, filings it already stored."""
+        rows = self.session.execute(
+            select(P22ActivistPosition.source_url)
+            .where(P22ActivistPosition.filed_date >= filed_from, P22ActivistPosition.source_url.is_not(None))
+        ).scalars().all()
+        return {url for url in rows if url is not None}
+
     def list_activist_position_filer_types(self) -> List[Tuple[str, Optional[str]]]:
         """Distinct `(filer_cik, filer_type)` pairs in `p22_activist_position`, for reclassification."""
         rows = self.session.execute(

@@ -64,3 +64,13 @@ def test_check_llm_budget_exception(monkeypatch):
     monkeypatch.setattr(data_health, "get_llm_monthly_spend", _raise)
     result = check_llm_budget()
     assert result is None
+
+
+def test_sentiment_staleness_ignores_the_weekend(monkeypatch):
+    """Monday: Friday's run is one weekday old, so nothing is stale."""
+    from src.ml.pipeline.p20_kestrel.reporting import data_health
+
+    friday = date(2026, 12, 25)
+    monkeypatch.setattr(data_health, "get_job_run", lambda job, day: "ok" if day == friday else None)
+    assert data_health.check_sentiment_staleness(date(2026, 12, 28)) == []
+    assert any("gdelt_process" in w for w in data_health.check_sentiment_staleness(date(2026, 12, 30)))

@@ -34,9 +34,13 @@ _logger = setup_logger(__name__)
 # so re-running an interrupted backfill is safe).
 _BACKFILL_WINDOW_DAYS = 30
 
+# The job runs Monday-Friday and scans up to yesterday. One day of lookback made Monday scan only Sunday, so
+# Friday's filings were never ingested; four days cover weekends, holidays and a failed EFTS run.
+_DAILY_LOOKBACK_DAYS = 4
 
-def run(lookback_days: int = 1) -> dict:
-    """Scan the last `lookback_days` days of 13D/G filings (1 for the daily job; larger for a one-off backfill)."""
+
+def run(lookback_days: int = _DAILY_LOOKBACK_DAYS) -> dict:
+    """Scan the last `lookback_days` days of 13D/G filings (the default for the daily job; larger for a one-off backfill)."""
     setup_run_logging()
 
     edgar = EdgarDownloader()
@@ -79,7 +83,7 @@ def repair_pct() -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lookback-days", type=int, default=1, help="Days to scan, ending yesterday (backfill: e.g. 730)")
+    parser.add_argument("--lookback-days", type=int, default=_DAILY_LOOKBACK_DAYS, help="Days to scan, ending yesterday (backfill: e.g. 730)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reclassify", action="store_true", help="Only re-label filer_type on existing rows (no EDGAR scan)")
     mode.add_argument("--repair-pct", action="store_true", help="Only re-fetch filings stored with pct_of_class NULL")

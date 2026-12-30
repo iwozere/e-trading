@@ -61,6 +61,10 @@ _EDGAR_ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
 _EDGAR_EFTS_SEARCH = "https://efts.sec.gov/LATEST/search-index"
 
 
+# EFTS returns sporadic 500s that usually clear within seconds.
+_EFTS_MAX_ATTEMPTS = 4
+
+
 class EftsUnavailableError(Exception):
     """Raised when the EDGAR EFTS search endpoint fails before returning any results."""
 
@@ -1293,7 +1297,7 @@ class EdgarDownloader(BaseDataDownloader):
                 params["ciks"] = ciks
             last_exc: Exception | None = None
             data: Dict[str, Any] = {}
-            for attempt in range(3):
+            for attempt in range(_EFTS_MAX_ATTEMPTS):
                 try:
                     self._throttle()
                     resp = self._session.get(_EDGAR_EFTS_SEARCH, params=params, timeout=30)
@@ -1307,10 +1311,13 @@ class EdgarDownloader(BaseDataDownloader):
                     status = getattr(getattr(exc, "response", None), "status_code", None)
                     if status is not None and status < 500:
                         break  # 4xx — retrying won't help
+                    if attempt + 1 == _EFTS_MAX_ATTEMPTS:
+                        break
                     backoff = 2**attempt
                     _logger.warning(
-                        "EFTS attempt %d/3 failed (forms=%s start=%s status=%s) — retrying in %ds",
+                        "EFTS attempt %d/%d failed (forms=%s start=%s status=%s) — retrying in %ds",
                         attempt + 1,
+                        _EFTS_MAX_ATTEMPTS,
                         forms,
                         start_dt,
                         status,
@@ -1320,7 +1327,8 @@ class EdgarDownloader(BaseDataDownloader):
 
             if last_exc is not None:
                 _logger.exception(
-                    "EFTS search failed after 3 attempts (forms=%s start=%s end=%s offset=%d)",
+                    "EFTS search failed after %d attempts (forms=%s start=%s end=%s offset=%d)",
+                    _EFTS_MAX_ATTEMPTS,
                     forms,
                     start_dt,
                     end_dt,
@@ -1368,7 +1376,9 @@ class EdgarDownloader(BaseDataDownloader):
             end_dt: End date ``"YYYY-MM-DD"``.
 
         Returns:
-            De-duplicated list of EFTS hit dicts across all CIK chunks.
+            De-duplicated list of EFTS hit dicts across all CIK chunks. Chunks EFTS could not serve get one
+            second pass; chunks that fail again are logged as an error and missing from the result, so callers
+            should scan an overlapping window on their next run.
         """
         padded = [f"{int(c):010d}" for c in ciks if str(c).strip()]
         if not padded:
@@ -1376,18 +1386,30 @@ class EdgarDownloader(BaseDataDownloader):
         seen_ids: set = set()
         out: List[Dict] = []
         chunk_size = 100
-        for i in range(0, len(padded), chunk_size):
-            chunk = padded[i : i + chunk_size]
-            try:
-                hits = self._efts_search(forms=forms, start_dt=start_dt, end_dt=end_dt, ciks=",".join(chunk))
-            except EftsUnavailableError:
-                _logger.warning("efts_filings_search: EFTS unavailable for forms=%s chunk %d", forms, i // chunk_size)
-                continue
-            for h in hits:
-                hid = h.get("_id")
-                if hid and hid not in seen_ids:
-                    seen_ids.add(hid)
-                    out.append(h)
+        pending = [padded[i : i + chunk_size] for i in range(0, len(padded), chunk_size)]
+        total_chunks = len(pending)
+        for _ in range(2):
+            failed: List[List[str]] = []
+            for chunk in pending:
+                try:
+                    hits = self._efts_search(forms=forms, start_dt=start_dt, end_dt=end_dt, ciks=",".join(chunk))
+                except EftsUnavailableError:
+                    failed.append(chunk)
+                    continue
+                for h in hits:
+                    hid = h.get("_id")
+                    if hid and hid not in seen_ids:
+                        seen_ids.add(hid)
+                        out.append(h)
+            all_failed = len(failed) == len(pending)
+            pending = failed
+            if not pending or all_failed:
+                break  # done, or EFTS is down: a second pass would only double the wait
+        if pending:
+            _logger.error(
+                "efts_filings_search: %d of %d CIK chunks not served for forms=%s %s..%s — results are incomplete",
+                len(pending), total_chunks, forms, start_dt, end_dt,
+            )
         return out
 
     def efts_text_search(

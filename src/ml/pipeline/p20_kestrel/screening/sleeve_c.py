@@ -109,10 +109,13 @@ def run(as_of_date: date | None = None) -> Dict[str, Any]:
             continue
 
         # Price regime: price > 50DMA > 200DMA
-        price_vs_50 = sig_map.get("price_vs_50dma", 0)
-        price_vs_200 = sig_map.get("price_vs_200dma", 0)
+        price_vs_50 = sig_map.get("price_vs_50dma")
+        price_vs_200 = sig_map.get("price_vs_200dma")
         sma_50 = sig_map.get("sma_50")
         sma_200 = sig_map.get("sma_200")
+        if price_vs_50 is None or price_vs_200 is None:
+            rejection_reasons["dma_missing"] += 1  # no data is not "below": a high count means a data fault
+            continue
         if price_vs_50 < 0.5 or price_vs_200 < 0.5:
             rejection_reasons["price_below_dma"] += 1
             continue

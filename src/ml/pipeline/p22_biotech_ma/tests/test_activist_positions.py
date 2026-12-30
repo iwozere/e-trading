@@ -471,3 +471,19 @@ def test_repair_missing_pct_counts_fetch_failures_and_documents_without_pct():
 
     repo.set_activist_position_pct.assert_not_called()
     assert summary["still_missing"] == {"document_fetch_failed": 1, "no_pct_in_document": 1}
+
+
+def test_run_skips_filings_already_stored():
+    """An overlapping daily window neither re-fetches nor re-counts a stored filing."""
+    repo, edgar = MagicMock(), MagicMock()
+    repo.list_companies_full.return_value = [{"cik": "0000000001", "company_id": 7}]
+    repo.list_activist_position_source_urls.return_value = {
+        "https://www.sec.gov/Archives/edgar/data/1/000000000126000001/primary_doc.xml"
+    }
+    edgar.efts_filings_search.return_value = [_hit(["0000000001"], "SCHEDULE 13D", "0000000001-26-000001")]
+
+    summary = run(repo, edgar, as_of_date=date(2026, 9, 1), lookback_days=4)
+
+    edgar.fetch_filing_document.assert_not_called()
+    assert summary["positions_written"] == 0
+    assert summary["rejection_breakdown"] == {"already_ingested": 1}

@@ -115,6 +115,29 @@ class UnifiedCache:
                 with open(filepath, "w") as f:
                     json.dump(default_data, f, indent=2)
 
+    @staticmethod
+    def _drop_empty_bars(df: pd.DataFrame, timeframe: str, data_type: str) -> pd.DataFrame:
+        """
+        Remove bars without a close price and, for daily bars, second rows of the same day.
+
+        Yahoo batches share one index, so symbols get empty rows for days only another symbol has (weekends,
+        holidays). One such row makes every later TA-Lib average NaN.
+
+        Args:
+            df: Bars with a DatetimeIndex.
+            timeframe: Bar interval.
+            data_type: Cache section; only ``ohlcv`` is cleaned.
+
+        Returns:
+            The cleaned frame.
+        """
+        if data_type != "ohlcv" or "close" not in df.columns:
+            return df
+        df = df[df["close"].notna()]
+        if timeframe == "1d" and isinstance(df.index, pd.DatetimeIndex):
+            df = df[~df.index.normalize().duplicated(keep="last")]
+        return df
+
     def _get_cache_path(self, symbol: str, timeframe: str, data_type: str = "ohlcv") -> Path:
         """Get cache path for symbol/timeframe/data_type."""
         return self._get_type_dir(data_type) / symbol / timeframe
@@ -159,6 +182,9 @@ class UnifiedCache:
         try:
             if df is None or df.empty:
                 return False
+            df = self._drop_empty_bars(df, timeframe, data_type)
+            if df.empty:
+                return False
 
             # Skip validation - data is cached as-is without validation
             # Validation will be handled by validate_and_fill_gaps.py script
@@ -185,6 +211,7 @@ class UnifiedCache:
                     if existing is not None and not existing.empty:
                         year_data = pd.concat([existing, year_data])
                         year_data = year_data[~year_data.index.duplicated(keep="last")].sort_index()
+                        year_data = self._drop_empty_bars(year_data, timeframe, data_type)
 
                     # Save compressed CSV for this year
                     self._save_compressed_csv(year_data, data_file)
@@ -305,6 +332,7 @@ class UnifiedCache:
             start_date_naive = start_date.replace(tzinfo=None) if start_date.tzinfo else start_date
             end_date_naive = end_date.replace(tzinfo=None) if end_date.tzinfo else end_date
             df = df[(df.index >= start_date_naive) & (df.index <= end_date_naive)]
+            df = self._drop_empty_bars(df, timeframe, data_type)
 
             if df.empty:
                 return None

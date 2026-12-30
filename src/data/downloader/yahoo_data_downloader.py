@@ -38,6 +38,9 @@ from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
 
+# Largest ticker list handed to one yf.download call (it starts one thread per ticker).
+_MAX_BATCH_SYMBOLS = 250
+
 # ---------------------------------------------------------------------------
 # Shared curl_cffi session
 # ---------------------------------------------------------------------------
@@ -413,7 +416,16 @@ class YahooDataDownloader(BaseDataDownloader):
 
         Returns:
             Dict[str, pd.DataFrame]: Dictionary mapping symbols to OHLCV DataFrames
+
+        Requests above ``_MAX_BATCH_SYMBOLS`` are split: ``yf.download`` starts one OS thread per ticker up
+        front, so ~5,000 tickers in one call fail with "can't start new thread" (P24, every night until 2026-12).
         """
+        if len(symbols) > _MAX_BATCH_SYMBOLS:
+            combined: Dict[str, pd.DataFrame] = {}
+            for i in range(0, len(symbols), _MAX_BATCH_SYMBOLS):
+                combined.update(self.get_ohlcv_batch(symbols[i : i + _MAX_BATCH_SYMBOLS], interval, start_date, end_date))
+            return combined
+
         try:
             _logger.info("Downloading batch OHLCV data for %d symbols (%s to %s)", len(symbols), start_date, end_date)
 
@@ -479,7 +491,7 @@ class YahooDataDownloader(BaseDataDownloader):
                     raise ValueError(f"Unexpected column structure for {symbols[0]}: {actual_columns}")
 
                 df["timestamp"] = pd.to_datetime(df["timestamp"])
-                results[symbols[0]] = df
+                results[symbols[0]] = df.dropna(subset=["close"]).reset_index(drop=True)
             else:
                 # Multiple tickers case
                 for symbol in symbols:
@@ -514,7 +526,8 @@ class YahooDataDownloader(BaseDataDownloader):
                                 raise ValueError(f"Unexpected column structure for {symbol}: {actual_columns}")
 
                             df_symbol["timestamp"] = pd.to_datetime(df_symbol["timestamp"])
-                            results[symbol] = df_symbol
+                            # The symbols share one index: drop days this one has no price for.
+                            results[symbol] = df_symbol.dropna(subset=["close"]).reset_index(drop=True)
                         else:
                             _logger.warning("No data found for %s in batch download", symbol)
                             results[symbol] = pd.DataFrame(

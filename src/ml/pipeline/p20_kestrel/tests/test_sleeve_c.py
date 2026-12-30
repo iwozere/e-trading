@@ -182,3 +182,17 @@ def test_run_reports_rejection_breakdown_when_empty(monkeypatch):
 
     assert result["rs_computed"] == 0
     assert result["rejection_breakdown"] == {"adv_below_min": 2}
+
+
+def test_missing_moving_average_is_not_counted_as_below(monkeypatch):
+    """A stock without moving-average signals is reported as missing data, not as below its averages."""
+    import src.ml.pipeline.p20_kestrel.screening.sleeve_c as sleeve_c
+
+    monkeypatch.setattr(sleeve_c, "get_active_tickers", lambda: ["AAA"])
+    monkeypatch.setattr(sleeve_c, "get_universe_row", lambda _t: {"adv_20d": 1e9, "revenue_growth_yoy": 0.2})
+    monkeypatch.setattr(sleeve_c, "get_signals_for_date", lambda *_: {"return_3m": 0.2, "return_6m": 0.3})
+    monkeypatch.setattr(sleeve_c, "get_latest_signal", lambda *_: 1.0)
+    monkeypatch.setattr(sleeve_c, "upsert_signals", lambda *_: 0)
+    monkeypatch.setattr(sleeve_c, "upsert_watchlist", lambda *_: 0)
+
+    assert sleeve_c.run(date(2026, 12, 28))["rejection_breakdown"] == {"dma_missing": 1}

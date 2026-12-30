@@ -34,6 +34,9 @@ _logger = setup_logger(__name__)
 
 # EDGAR accepts filings on business days only; weekend indexes are empty.
 _WEEKEND = (5, 6)
+# The job runs Monday-Friday: scanning only yesterday made Monday read Sunday's empty index and lose Friday's 8-Ks.
+# Four days also cover holidays and a day EFTS could not serve; accessions already stored are skipped.
+_DAILY_LOOKBACK_DAYS = 4
 
 
 def business_days(start: date, end: date) -> List[date]:
@@ -56,23 +59,23 @@ def business_days(start: date, end: date) -> List[date]:
 
 def run(start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
     """
-    Scan yesterday's 8-K index (no dates: the daily job), or every business day from `start` to
+    Scan the business days of the last `_DAILY_LOOKBACK_DAYS` days (no dates: the daily job), or from `start` to
     `end` (a backfill).
 
     Returns:
-        `filings_scanned`, `candidates_written`, `rejection_breakdown`; a backfill also returns
-        `days_scanned` and `days_failed` (dates EFTS could not serve — re-run those).
+        `filings_scanned`, `candidates_written`, `rejection_breakdown`, `days_scanned` and `days_failed`
+        (dates EFTS could not serve — re-run those after a backfill; the next daily run retries them).
+
+    Raises:
+        EftsUnavailableError: In the daily job, when EFTS served no day at all.
     """
     setup_run_logging()
     edgar = EdgarDownloader()
     db_service = DatabaseService()
 
-    if start is None and end is None:
-        with db_service.uow() as uow:
-            summary = run_process_events(uow.p22, edgar)
-        _logger.info("Process-events ingest complete: %s", summary)
-        return summary
-
+    daily = start is None and end is None
+    if daily:
+        start = date.today() - timedelta(days=_DAILY_LOOKBACK_DAYS)
     days = business_days(start or end or date.today(), end or date.today() - timedelta(days=1))
     totals: Counter = Counter()
     rejections: Counter = Counter()
@@ -90,6 +93,9 @@ def run(start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, A
         rejections.update(summary["rejection_breakdown"])
         if done % 20 == 0:
             _logger.info("Process-events backfill: %d/%d days done (through %s): %s", done, len(days), day, dict(totals))
+
+    if daily and days and len(failed) == len(days):
+        raise EftsUnavailableError(f"EFTS served none of the days {days[0]}..{days[-1]}")
 
     result = {
         "days_scanned": len(days) - len(failed),

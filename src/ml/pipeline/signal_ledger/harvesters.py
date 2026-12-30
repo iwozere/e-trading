@@ -90,10 +90,13 @@ def dated_files(pipeline_dir: Path, pattern: str, since: Optional[date]) -> Iter
 
 
 def _read_csv(path: Path) -> Optional[pd.DataFrame]:
-    """Read a CSV, logging and skipping unreadable/empty files."""
+    """Read a CSV; None for a file without rows or an unreadable one (logged)."""
     try:
         return pd.read_csv(path)
-    except (pd.errors.EmptyDataError, pd.errors.ParserError, OSError, UnicodeDecodeError) as exc:
+    except pd.errors.EmptyDataError:
+        _logger.debug("No rows in %s", path)  # a day without signals, not a fault
+        return None
+    except (pd.errors.ParserError, OSError, UnicodeDecodeError) as exc:
         _logger.warning("Skipping unreadable %s: %s", path, exc)
         return None
 

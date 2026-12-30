@@ -62,13 +62,25 @@ def check_gdelt_freshness(today: date) -> str | None:
     return f"gdelt: no GKG orgs-slice files found for {today - timedelta(days=1)} or {today - timedelta(days=2)}"
 
 
+def _last_weekdays(today: date, count: int) -> List[date]:
+    """The `count` weekdays before `today`, newest first."""
+    days: List[date] = []
+    day = today
+    while len(days) < count:
+        day -= timedelta(days=1)
+        if day.weekday() < 5:
+            days.append(day)
+    return days
+
+
 def check_sentiment_staleness(today: date) -> List[str]:
     """
     Check if any major sentiment sources have stale data.
 
     A source is stale when no ok/skipped run exists within its
     STALENESS_DAYS window (not just yesterday) — a job that succeeded
-    two days ago within a 3-day window is still fresh.
+    two days ago within a 3-day window is still fresh. The jobs run
+    Monday-Friday, so the window counts weekdays only.
 
     Returns:
         List of warning strings.
@@ -77,9 +89,7 @@ def check_sentiment_staleness(today: date) -> List[str]:
     # av_sentiment_budgeted dropped 2026-11-07: the job is disabled (AV news sentiment went premium-only).
     for job in ("gdelt_process", "social_poll"):
         max_stale = STALENESS_DAYS.get("gdelt" if "gdelt" in job else "social", 3)
-        fresh = any(
-            get_job_run(job, today - timedelta(days=offset)) in ("ok", "skipped") for offset in range(1, max_stale + 1)
-        )
+        fresh = any(get_job_run(job, day) in ("ok", "skipped") for day in _last_weekdays(today, max_stale))
         if not fresh:
             warnings.append(f"⚠ {job}: no ok run in the last {max_stale}d")
 

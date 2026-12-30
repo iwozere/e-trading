@@ -183,3 +183,21 @@ def test_extract_auditor_name_only_searches_after_the_signature_line():
     the actual signature block is reached."""
     doc = "<p>To the Shareholders & Board of Directors of X Corp</p><p>no signature here</p>"
     assert _extract_auditor_name(doc) is None
+
+
+def test_filings_search_retries_failed_chunk_once(tmp_path):
+    """A chunk EFTS could not serve gets a second pass; its hits are not lost."""
+    dl = EdgarDownloader(cache_dir=tmp_path)
+    answers = [EftsUnavailableError("down"), [_hit("0000000101", "0001-26-000002")], [_hit("0000000001", "0001-26-000001")]]
+    with patch.object(dl, "_efts_search", side_effect=answers) as search:
+        hits = dl.efts_filings_search(ciks=[str(i) for i in range(1, 151)], forms="S-1", start_dt="2026-06-01", end_dt="2026-06-01")
+    assert search.call_count == 3
+    assert len(hits) == 2
+
+
+def test_filings_search_gives_up_when_every_chunk_fails(tmp_path):
+    """EFTS down: no second pass over all chunks."""
+    dl = EdgarDownloader(cache_dir=tmp_path)
+    with patch.object(dl, "_efts_search", side_effect=EftsUnavailableError("down")) as search:
+        assert dl.efts_filings_search(ciks=["1"] * 150, forms="S-1", start_dt="2026-06-01", end_dt="2026-06-01") == []
+    assert search.call_count == 2
