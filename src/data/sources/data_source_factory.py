@@ -11,14 +11,9 @@ from typing import Any, Dict, List, Type
 
 import yaml
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.sources.base_data_source import BaseDataSource
 from src.data.utils.caching import configure_cache
-
-# Import cache directory setting
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 _logger = logging.getLogger(__name__)
 

@@ -22,13 +22,9 @@ from typing import Any, Dict, List, Optional, Tuple
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from config.donotshare.donotshare import DATA_CACHE_DIR  # noqa: E402
 from src.data.cache.fundamentals_cache import get_fundamentals_cache  # noqa: E402
 from src.data.cache.fundamentals_combiner import get_fundamentals_combiner  # noqa: E402
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR  # noqa: E402
-except ImportError:
-    DATA_CACHE_DIR = "data-cache"
 
 
 def _liquidity_snapshot(data: Dict[str, Any]) -> Tuple[Any | None, Any | None]:

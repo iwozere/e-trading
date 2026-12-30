@@ -8,7 +8,6 @@ FMP install can not take the ``DataManager`` (and its ~150 callers) down with it
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Optional
 
@@ -23,10 +22,7 @@ _logger = setup_logger(__name__)
 
 def default_data_root() -> Path:
     """``DATA_CACHE_DIR/fmp-data`` (owner decision Q2)."""
-    try:
-        from config.donotshare.donotshare import DATA_CACHE_DIR
-    except ImportError:
-        DATA_CACHE_DIR = os.getenv("DATA_CACHE_DIR", "c:/data-cache")
+    from config.donotshare.donotshare import DATA_CACHE_DIR
     return Path(DATA_CACHE_DIR) / "fmp-data"
 
 

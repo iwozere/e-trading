@@ -191,7 +191,7 @@ ALPACA_SECRET_KEY=your_secret_key_here
 ALPACA_BASE_URL=https://paper-api.alpaca.markets  # Optional
 
 # Optional
-DATA_CACHE_DIR=c:/data-cache  # Default cache directory
+DATA_CACHE_DIR=d:/data-cache  # Default cache directory
 ```
 
 ### Pipeline Parameters
@@ -297,14 +297,14 @@ logging.getLogger('src.data.cache.pipeline').setLevel(logging.DEBUG)
 import pandas as pd
 
 # Read 1m data
-df_1m = pd.read_csv('c:/data-cache/ohlcv/AAPL/AAPL-1m.csv.gz', compression='gzip')
+df_1m = pd.read_csv('d:/data-cache/ohlcv/AAPL/AAPL-1m.csv.gz', compression='gzip')
 
 # Read 15m data for 2023
-df_15m = pd.read_csv('c:/data-cache/ohlcv/AAPL/15m/2023.csv.gz', compression='gzip')
+df_15m = pd.read_csv('d:/data-cache/ohlcv/AAPL/15m/2023.csv.gz', compression='gzip')
 
 # Read metadata
 import json
-with open('c:/data-cache/ohlcv/AAPL/15m/metadata.json', 'r') as f:
+with open('d:/data-cache/ohlcv/AAPL/15m/metadata.json', 'r') as f:
     metadata = json.load(f)
 ```
 

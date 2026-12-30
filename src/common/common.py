@@ -116,14 +116,9 @@ def _get_data_manager():
     if _data_manager is None:
         with _data_manager_lock:
             if _data_manager is None:
-                import tempfile
-
+                from config.donotshare.donotshare import DATA_CACHE_DIR
                 from src.data.data_manager import DataManager
 
-                try:
-                    from config.donotshare.donotshare import DATA_CACHE_DIR
-                except ImportError:
-                    DATA_CACHE_DIR = str((__import__("pathlib").Path(tempfile.gettempdir())) / "e-trading-cache")
                 _data_manager = DataManager(cache_dir=DATA_CACHE_DIR)
     return _data_manager
 

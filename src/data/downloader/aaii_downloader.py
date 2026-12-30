@@ -46,15 +46,11 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 _AAII_URL = "https://www.aaii.com/files/surveys/sentiment.xls"
 _SHEET_NAME = "SENTIMENT"  # AAII renamed the sheet from "Sentiment Survey" at some point

@@ -3,7 +3,7 @@
 Data Downloader Script - Proper Architecture
 
 This script downloads and caches OHLCV data using the unified DataManager architecture.
-Data is automatically cached to c:/data-cache/ohlcv/ with proper compression and metadata.
+Data is automatically cached to d:/data-cache/ohlcv/ with proper compression and metadata.
 
 Usage:
     python src/util/data_downloader.py

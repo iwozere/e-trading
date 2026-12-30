@@ -30,6 +30,7 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.data_manager import DataManager
 from src.data.utils.refresh_fundamentals_cache import (
     cleanup_expired_cache,
@@ -37,12 +38,6 @@ from src.data.utils.refresh_fundamentals_cache import (
     load_symbols_from_file,
     refresh_symbol_fundamentals,
 )
-
-# Import cache directory setting
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "data-cache"
 
 # Setup simple logging for cron jobs
 logging.basicConfig(

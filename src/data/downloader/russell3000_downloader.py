@@ -29,16 +29,11 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from config.donotshare.donotshare import DATA_CACHE_DIR, FMP_API_KEY
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR, FMP_API_KEY
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
-    FMP_API_KEY = None
 
 _CACHE_TTL_DAYS = 90
 _FMP_STABLE_URL = "https://financialmodelingprep.com/stable/russell-index-constituents"

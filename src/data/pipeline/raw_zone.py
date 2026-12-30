@@ -32,14 +32,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 DEFAULT_RAW_ZONE_ROOT = Path(DATA_CACHE_DIR) / "raw"
 

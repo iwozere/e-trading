@@ -35,17 +35,13 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.config.http_contact import contact_user_agent
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.data.utils.atomic_write import atomic_to_csv
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 # Each entry: url to fetch, target column name in the merged output.
 # Current files (suffix *_current) take priority; archive fills gaps.

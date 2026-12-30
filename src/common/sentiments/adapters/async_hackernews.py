@@ -24,7 +24,6 @@ import html
 import json
 import os
 import re
-import tempfile
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -46,11 +45,8 @@ _logger = setup_logger(__name__)
 
 
 def _default_corpus_cache_path() -> Path:
-    """Return ``DATA_CACHE_DIR/sentiment/hn_corpus.json`` (temp dir when no local config exists)."""
-    try:
-        from config.donotshare.donotshare import DATA_CACHE_DIR
-    except ImportError:
-        DATA_CACHE_DIR = str(Path(tempfile.gettempdir()) / "e-trading-cache")
+    """Return ``DATA_CACHE_DIR/sentiment/hn_corpus.json``."""
+    from config.donotshare.donotshare import DATA_CACHE_DIR
     return Path(DATA_CACHE_DIR) / "sentiment" / "hn_corpus.json"
 
 

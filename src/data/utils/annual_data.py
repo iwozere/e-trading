@@ -44,7 +44,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
@@ -52,14 +52,9 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.data_manager import DataManager
 from src.notification.logger import setup_logger
-
-# Initialize DataManager with caching
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 _logger = setup_logger(__name__)
 

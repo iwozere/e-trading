@@ -50,16 +50,11 @@ from typing import Any, Dict, List, Set
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.cache.fundamentals_cache import get_fundamentals_cache
 from src.data.cache.fundamentals_combiner import get_fundamentals_combiner
 from src.data.data_manager import DataManager
 from src.notification.logger import setup_logger
-
-# Import cache directory setting
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "data-cache"
 
 _logger = setup_logger(__name__)
 

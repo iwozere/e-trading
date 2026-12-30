@@ -24,15 +24,10 @@ import pandas as pd
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.cache.unified_cache import configure_unified_cache
 from src.data.utils.validation import get_data_quality_score, validate_ohlcv_data
 from src.notification.logger import setup_logger
-
-# Import cache directory setting
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"  # Fallback if import fails
 
 _logger = setup_logger(__name__)
 

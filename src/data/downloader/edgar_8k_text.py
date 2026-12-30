@@ -33,16 +33,12 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.config.http_contact import contact_user_agent
 from src.data.utils.atomic_write import atomic_write_bytes
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 _EDGAR_ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
 #: Same pace as EdgarDownloader (2 req/s): SEC allows 10 req/s, but faster runs drew 503s in past backfills.

@@ -50,11 +50,7 @@ _logger = setup_logger(__name__)
 # (ALPACA_API_KEY, FINNHUB_API_KEY, etc.) used to be imported here too, but DataManager never
 # reads them directly -- each downloader reads its own key from donotshare -- so they were dead
 # imports; removed rather than kept "just in case" (see monitoring.txt diagnostics cleanup).
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    # Fallback to environment variable if donotshare is not available
-    DATA_CACHE_DIR = os.getenv("DATA_CACHE_DIR", "c:/data-cache")  # Fallback if import fails
+from config.donotshare.donotshare import DATA_CACHE_DIR
 
 
 class TimeoutException(Exception):
@@ -129,8 +125,6 @@ class DataManager:
     def _initialize_rate_limiters(self):
         """Initialize rate limiters for each provider with config-driven overrides."""
         import json
-        import os
-
         rate_limits = dict(self._BUILTIN_RATE_LIMITS)
 
         env_overrides = os.getenv("PROVIDER_RATE_LIMITS")

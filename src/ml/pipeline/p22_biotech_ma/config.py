@@ -9,14 +9,10 @@ for why each of these choices was made.
 import os
 from pathlib import Path
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.config.http_contact import contact_user_agent
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 DATA_CACHE_PATH = Path(DATA_CACHE_DIR)
 

@@ -57,12 +57,8 @@ from typing import Any, Dict, Hashable, List, Set, cast
 
 import pandas as pd
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.notification.logger import setup_logger
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 _logger = setup_logger(__name__)
 

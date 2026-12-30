@@ -4,10 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List
 
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
+from config.donotshare.donotshare import DATA_CACHE_DIR
 
 # ---------------------------------------------------------------------------
 # Paths

@@ -35,13 +35,8 @@ try:
 except ImportError:
     ZSTD_AVAILABLE = False
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.utils.caching import DataCache
-
-# Import cache directory setting
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 _logger = logging.getLogger(__name__)
 

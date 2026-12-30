@@ -9,10 +9,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
+from config.donotshare.donotshare import DATA_CACHE_DIR
 
 DATA_CACHE_PATH = Path(DATA_CACHE_DIR)
 

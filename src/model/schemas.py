@@ -14,10 +14,7 @@ from typing import Any, Dict, List, Optional, Protocol, Union, runtime_checkable
 import pandas as pd
 
 # Import cache directory setting
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
+from config.donotshare.donotshare import DATA_CACHE_DIR
 
 
 class DataInterval(Enum):

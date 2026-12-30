@@ -22,7 +22,6 @@ Classes:
 
 import gc
 import logging
-import os
 import threading
 import time
 from datetime import datetime, timedelta
@@ -33,6 +32,7 @@ import yfinance as yf
 from curl_cffi import requests as curl_requests
 from yfinance.exceptions import YFRateLimitError
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.model.schemas import Fundamentals, OptionalFundamentals
 from src.notification.logger import setup_logger
@@ -165,7 +165,7 @@ _yahoo_rate_limit_backoff = _SharedBackoff()
 
 # Redirect yfinance cache away from the user home directory so the app works
 # regardless of which OS user (host vs Docker container) runs the process.
-_yf_cache_dir = Path(os.getenv("DATA_CACHE_DIR", "c:/data-cache")) / "yfinance"
+_yf_cache_dir = Path(DATA_CACHE_DIR) / "yfinance"
 _yf_cache_dir.mkdir(parents=True, exist_ok=True)
 yf.set_tz_cache_location(str(_yf_cache_dir))
 

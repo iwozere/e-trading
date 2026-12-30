@@ -41,17 +41,13 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import requests
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.config.http_contact import contact_user_agent
 from src.data.downloader.base_data_downloader import BaseDataDownloader
 from src.data.utils.atomic_write import atomic_to_csv, atomic_write_bytes
 from src.notification.logger import setup_logger
 
 _logger = setup_logger(__name__)
-
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 # SEC EDGAR API endpoints
 _COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"

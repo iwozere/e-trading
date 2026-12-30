@@ -416,7 +416,7 @@ ALPACA_API_KEY=your_api_key
 ALPACA_SECRET_KEY=your_secret_key
 
 # Cache Configuration
-DATA_CACHE_DIR=c:/data-cache
+DATA_CACHE_DIR=d:/data-cache
 CACHE_MAX_SIZE_GB=20.0
 ```
 
@@ -539,12 +539,12 @@ downloader.get_ohlcv(symbol, interval, start_date, end_date) -> pd.DataFrame
 
 ## Cache Management — Refresh Scripts
 
-The cache lives at `c:/data-cache/` (configured in `config/donotshare/donotshare.py`).
+The cache lives at `d:/data-cache/` (configured in `config/donotshare/donotshare.py`).
 
 ### Full directory layout
 
 ```
-c:/data-cache/
+d:/data-cache/
 └── ohlcv/
     ├── BTCUSDT/
     │   ├── 1h/

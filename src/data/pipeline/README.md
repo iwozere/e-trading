@@ -70,7 +70,7 @@ This module integrates with:
 
 ## Configuration
 
-- `DATA_CACHE_DIR` (env var, default `c:/data-cache`) — root for
+- `DATA_CACHE_DIR` (env var, default `d:/data-cache`) — root for
   `raw_zone.py`'s default landing zone (`DATA_CACHE_DIR/raw`).
 - `SCHEDULER_SYSTEM_USER_ID` (env var, default `2`) — `user_id` used for all
   rows `register_jobs.py` writes to `job_schedules`.

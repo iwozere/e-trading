@@ -62,7 +62,7 @@ python src/data/cache/download_alpaca_1m.py --tickers AAPL,VT,INTC --start-date 
 
 The script will create CSV files in the following structure:
 ```
-c:/data-cache/ohlcv/
+d:/data-cache/ohlcv/
 ├── AAPL/
 │   └── AAPL-1m.csv
 ├── VT/
@@ -139,6 +139,6 @@ After downloading, you can use the 1-minute data for:
 The CSV files can be easily loaded into pandas:
 ```python
 import pandas as pd
-df = pd.read_csv('c:/data-cache/ohlcv/AAPL/AAPL-1m.csv')
+df = pd.read_csv('d:/data-cache/ohlcv/AAPL/AAPL-1m.csv')
 df['timestamp'] = pd.to_datetime(df['timestamp'])
 ```

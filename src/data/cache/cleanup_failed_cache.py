@@ -25,13 +25,8 @@ import pandas as pd
 project_root = Path(__file__).parents[3]
 sys.path.insert(0, str(project_root))
 
+from config.donotshare.donotshare import DATA_CACHE_DIR
 from src.data.utils.validation import get_data_quality_score, validate_ohlcv_data
-
-# Import cache directory setting
-try:
-    from config.donotshare.donotshare import DATA_CACHE_DIR
-except ImportError:
-    DATA_CACHE_DIR = "c:/data-cache"
 
 
 def validate_cache_file(file_path: Path) -> Dict[str, Any]:
