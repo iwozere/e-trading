@@ -11,8 +11,9 @@ import re
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -25,6 +26,8 @@ _logger = setup_logger(__name__)
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 _BAR_FIELDS = {"o": "open", "h": "high", "l": "low", "c": "close", "v": "volume", "vw": "vwap", "n": "trade_count"}
 _INVALID_SYMBOL = re.compile(r"invalid symbol: ([^\s\"]+)")
+#: A daily bar is stamped with midnight of its session here.
+_NEW_YORK = ZoneInfo("America/New_York")
 BAR_COLUMNS = ["symbol", "date", *_BAR_FIELDS.values()]
 
 
@@ -102,7 +105,7 @@ class AlpacaClient:
         Args:
             symbols: Alpaca symbols (``BRK.B``).
             start: First day.
-            end: Last day (inclusive).
+            end: Last day (inclusive). Its session must be over, or its bar is not final.
         """
         wanted = sorted(set(symbols))
         rows: list[dict[str, Any]] = []
@@ -115,9 +118,12 @@ class AlpacaClient:
 
     def _batch_bars(self, symbols: list[str], start: date, end: date) -> list[dict[str, Any]]:
         """Read one batch. Alpaca refuses the whole batch for one unknown symbol, so that symbol is dropped."""
+        # A plain date means the end of that day, which the free plan refuses as "recent SIP data" for the whole evening. The bar's
+        # own stamp is old enough by then and still includes the bar, with the trades of the full day.
+        last = datetime(end.year, end.month, end.day, tzinfo=_NEW_YORK).isoformat()
         left = list(symbols)
         while left:
-            params = {"symbols": ",".join(left), "timeframe": "1Day", "start": start.isoformat(), "end": end.isoformat(), "feed": "sip",
+            params = {"symbols": ",".join(left), "timeframe": "1Day", "start": start.isoformat(), "end": last, "feed": "sip",
                       "adjustment": "raw", "limit": config.BARS_PER_PAGE}
             try:
                 return [{"symbol": symbol, **bar} for page in self._pages(f"{config.DATA_API}/v2/stocks/bars", params)

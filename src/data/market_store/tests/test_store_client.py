@@ -88,6 +88,14 @@ def test_daily_bars_follows_pages_and_uses_the_new_york_date():
     assert session.calls[0]["adjustment"] == "raw"
 
 
+@pytest.mark.parametrize("day, stamp", [(date(2026, 12, 30), "2026-12-30T00:00:00-05:00"), (date(2026, 7, 1), "2026-07-01T00:00:00-04:00")])
+def test_bars_end_at_the_stamp_of_the_last_session(day: date, stamp: str):
+    """A plain date reaches to the end of the day, which the free plan refuses on the evening of that day."""
+    alpaca, session, _ = client(lambda call, params: Response(200, {"bars": {}}))
+    alpaca.daily_bars(["A"], day, day)
+    assert session.calls[0]["end"] == stamp
+
+
 def test_one_invalid_symbol_does_not_lose_the_batch():
     def answer(call: int, params: dict[str, Any]) -> Response:
         if "BAD" in params["symbols"].split(","):

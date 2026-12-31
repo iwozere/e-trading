@@ -157,6 +157,7 @@ One Parquet table. JSON is only an export for reading a single ticker.
 - Alpaca filters events by processing date, which for dividends is the payment date, often weeks after the ex-date. A window of 7 days ahead would have missed about half of the current dividends.
 - The job is **separate from P15**, but registered in the same place (`src/data/pipeline`). P15 runs at 13:00 UTC on the next day, too late for the evening pipelines, and shares one 600-second limit among all its downloads.
 - 22:15 UTC is after the US close plus the 15-minute delay, in summer and winter.
+- The request must end at an exact time. Alpaca reads a plain date as the end of that day and refuses it all evening (HTTP 403); this stopped the first scheduled run on 30 December 2026. The store now ends each request at the daily bar's own stamp, midnight in New York.
 - After an outage the job finds the missing days itself and fetches them.
 - Consumers check the "complete" mark instead of relying on a start time. Several evening jobs start too early for this; see section 11.
 - The job fails visibly if fewer than 98% of the previous day's securities arrive (starting value, to be tuned).
