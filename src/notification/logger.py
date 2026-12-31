@@ -538,8 +538,6 @@ def get_multiprocessing_logger(name: str, level: int = logging.DEBUG, external_q
     Returns:
         logging.Logger: Configured logger
     """
-    global _log_queue
-
     logger = logging.getLogger(name)
     logger.setLevel(level)
 
