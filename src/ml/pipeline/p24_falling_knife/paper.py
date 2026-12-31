@@ -2,12 +2,14 @@
 P24 Falling Knife — paper positions (spec §9.4).
 
 One position per live signal, fixed notional, no portfolio cap. A position is never advanced by hand: every run
-re-finds its signal on the latest bars (the detector is causal, so the signal is still there) and replays
+re-finds its signal on the latest bars (the detector is causal, so the signal is normally still there) and replays
 ``simulate_trade`` from it. Status, fills and today's events therefore depend only on the data, which makes a re-run
-on the same date idempotent.
+on the same date idempotent. If a later price correction removes the signal, the position is replayed from its original
+entry instead: the alert went out and the trade was booked, so dropping it would hide its result.
 
 Statuses: ``pending_entry`` (no bar after the signal yet), ``open``, ``exit_pending`` (an exit rule fired on the last
-bar; fills at the next open), ``closed``, ``lost`` (the signal no longer reproduces, e.g. revised data).
+bar; fills at the next open), ``closed``, ``lost`` (only set by versions before 2026-12-31, when the signal no longer
+reproduced; ``restore_lost`` brings such a position back).
 """
 
 from __future__ import annotations
@@ -16,11 +18,13 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Collection, Dict, List, Optional
 
 import numpy as np
+import pandas as pd
 
 from src.ml.pipeline.p24_falling_knife.config import CostModel, TimeframeParams
+from src.ml.pipeline.p24_falling_knife.detector import BarEval
 from src.ml.pipeline.p24_falling_knife.exits import END_OF_DATA, simulate_trade
 from src.ml.pipeline.p24_falling_knife.scan import SymbolScan
 from src.notification.logger import setup_logger
@@ -120,6 +124,45 @@ def add_signals(positions: List[PaperPosition], rows: List[Dict[str, Any]], noti
     return added
 
 
+def restore_lost(positions: List[PaperPosition], tickers: Collection[str]) -> List[PaperPosition]:
+    """
+    Reactivate ``lost`` positions; the next scan replays them from their original entry.
+
+    Args:
+        positions: Current state (changed in place).
+        tickers: Tickers to restore.
+
+    Returns:
+        The restored positions.
+    """
+    restored = [p for p in positions if p.status == LOST and p.ticker in tickers]
+    for pos in restored:
+        pos.status = OPEN if pos.entry_date else PENDING_ENTRY
+    return restored
+
+
+def _original_signal(pos: PaperPosition, scan: SymbolScan) -> Optional[BarEval]:
+    """
+    Stand-in for a signal that no longer reproduces: the bar before the booked entry, or the signal day before entry.
+
+    It carries no detector metrics, so the shakeout rule (off in the live parameters) cannot apply to it.
+
+    Args:
+        pos: Position whose signal is gone.
+        scan: Fresh scan of the position's security.
+
+    Returns:
+        A bare ``BarEval``, or None if the bars do not reach that day.
+    """
+    index = scan.ctx.index
+    if pos.entry_date:
+        entry = int(index.searchsorted(pd.Timestamp(pos.entry_date), side="left"))
+        t = entry - 1 if entry < len(index) else -1
+    else:
+        t = int(index.searchsorted(pd.Timestamp(pos.signal_date), side="right")) - 1
+    return BarEval(t=t, p1=t, l2=t, drop=float("nan"), seg_start=t) if t >= 0 else None
+
+
 def update_position(pos: PaperPosition, scan: SymbolScan, params: TimeframeParams, costs: CostModel) -> PaperPosition:
     """
     Replay one active position on the latest bars.
@@ -136,9 +179,11 @@ def update_position(pos: PaperPosition, scan: SymbolScan, params: TimeframeParam
     ctx = scan.ctx
     signal = next((s for s in scan.signals if ctx.index[s.t].date().isoformat() == pos.signal_date), None)
     if signal is None:
-        _logger.warning("P24 paper: signal %s no longer reproduces; marking lost", pos.key)
-        pos.status = LOST
-        return pos
+        signal = _original_signal(pos, scan)
+        if signal is None:
+            _logger.warning("P24 paper: no bars for the entry of %s, position left as is", pos.key)
+            return pos
+        _logger.info("P24 paper: signal %s no longer reproduces; replaying from its original entry", pos.key)
     last = ctx.n - 1
     pos.last_date = ctx.index[last].date().isoformat()
     pos.last_close = float(ctx.close[last])

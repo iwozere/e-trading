@@ -73,6 +73,7 @@ live.py (universe, DataManager bars) ──► scan.py (same detector, last bar)
 - **Paper positions are replayed, not stepped.** Each run re-finds the signal (the detector is causal) and replays
   `simulate_trade` on the latest bars; status and today's events follow from dates, so a re-run is idempotent and a
   missed day self-heals. `Trade.exit_at_open` separates a filled exit from one pending for the next open.
+  If corrected prices remove the signal, the replay starts from the original entry, so a booked trade never vanishes.
 - **Per-timeframe output files.** The weekly scan's folder (the week's last session) is also a daily folder, so every
   output carries a `_<tf>` suffix instead of the spec's single `signals.csv`.
 - **Self-notifying job.** No scheduler `notification_rules` (they would add a key/value dump); like P05 the scan queues

@@ -500,6 +500,10 @@ State in `results/p24_falling_knife/_state/paper_positions.json` (idempotent: a 
 entries or exits). One position per signal, fixed $2,000 notional (same convention as the signal ledger books), no
 portfolio cap in paper mode; the cap is a reporting column.
 
+A booked position stays in the book. If corrected prices remove its signal, it is replayed from its original entry (its
+exit then has no chart). Before 2026-12-31 such a position was marked `lost` and dropped; `jobs/restore_p24_paper.py`
+reactivates one.
+
 ### 9.5 Notifications
 
 Send one message per run, only if there are new signals or exits: ticker, timeframe, drop, score, suggested entry, chart

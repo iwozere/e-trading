@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import pandas as pd
 import pytest
 
 from src.ml.pipeline.p24_falling_knife.config import DAILY, DAILY_PARAMS, WEEKLY, CostModel, UniverseParams, live_params
 from src.ml.pipeline.p24_falling_knife.data import market_sessions
-from src.ml.pipeline.p24_falling_knife.jobs import run_p24_scan
+from src.ml.pipeline.p24_falling_knife.jobs import restore_p24_paper, run_p24_scan
 from src.ml.pipeline.p24_falling_knife.jobs.run_p24_scan import default_as_of, lagging_symbols, refetch_lagging, session_of
 from src.ml.pipeline.p24_falling_knife.live import filter_universe, is_live_common_stock, merge_fresh, prepare_live_daily
 from src.ml.pipeline.p24_falling_knife.notify import compose
 from src.ml.pipeline.p24_falling_knife.paper import (
     CLOSED,
+    LOST,
     OPEN,
     PENDING_ENTRY,
     PaperPosition,
@@ -106,6 +108,44 @@ def test_paper_lifecycle_is_replayed_and_idempotent(tmp_path: Path) -> None:
     state = tmp_path / "state.json"
     save_state(state, positions)
     assert [p.key for p in load_state(state)] == [pos.key]
+
+
+def test_position_survives_when_a_price_correction_removes_its_signal() -> None:
+    daily = _daily()
+    day = _signal_day(daily)
+    full = build_series("KNF", daily, DAILY, PARAMS, UNIVERSE, daily.index[-1].date())
+    assert full is not None
+    kept = PaperPosition(timeframe=DAILY, ticker="KNF", signal_date=day.isoformat(), signal_close=1.0, notional=2_000.0)
+    pending, opened = replace(kept), replace(kept)
+    update_position(kept, full, PARAMS, CostModel())
+    opened.status, opened.entry_date = OPEN, kept.entry_date
+    full.signals = []
+    for pos in (pending, opened):
+        update_position(pos, full, PARAMS, CostModel())
+        assert pos == kept and pos.net_return is not None
+
+
+def test_position_is_left_alone_when_the_bars_do_not_reach_its_entry() -> None:
+    daily = _daily()
+    scan = build_series("KNF", daily, DAILY, PARAMS, UNIVERSE, daily.index[-1].date())
+    assert scan is not None
+    scan.signals = []
+    pos = PaperPosition(timeframe=DAILY, ticker="KNF", signal_date="2030-01-02", signal_close=1.0, notional=2_000.0, status=OPEN,
+                        entry_date="2030-01-03", net_return=-0.1)
+    assert update_position(replace(pos), scan, PARAMS, CostModel()) == pos
+
+
+def test_restore_reactivates_only_the_named_lost_positions(tmp_path: Path) -> None:
+    def lost(ticker: str, entry: Optional[str]) -> PaperPosition:
+        return PaperPosition(timeframe=DAILY, ticker=ticker, signal_date="2026-12-09", signal_close=1.0, notional=2_000.0, status=LOST,
+                             entry_date=entry)
+
+    state = tmp_path / "paper.json"
+    save_state(state, [lost("AAA", "2026-12-10"), lost("BBB", None), lost("CCC", "2026-12-10")])
+    assert restore_p24_paper.main(["--symbols", "aaa", "BBB", "--state", str(state)]) == 0
+    assert [p.status for p in load_state(state)] == [OPEN, PENDING_ENTRY, LOST]
+    assert [p.status for p in load_state(tmp_path / "paper.json.bak")] == [LOST, LOST, LOST]
+    assert restore_p24_paper.main(["--symbols", "AAA", "--state", str(state)]) == 1
 
 
 def test_compose_only_when_something_happened() -> None:
