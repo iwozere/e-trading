@@ -39,6 +39,10 @@ class P17FilterConfig(FundamentalFilterConfig):
     # Data download parameters
     ohlcv_lookback_days: int = 90
     ohlcv_chunk_size: int = 50
+    # After about 1,000 tickers Yahoo refuses requests for about 2 minutes, answers about 250 more, and so on
+    yahoo_pause_s: float = 60.0
+    # The universe download stops here, so that the other stages fit into the job's 7,200 s
+    universe_time_limit_s: float = 5_400.0
 
 
 @dataclass

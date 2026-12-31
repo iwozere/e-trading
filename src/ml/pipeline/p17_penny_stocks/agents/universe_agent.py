@@ -6,16 +6,20 @@ price range, market cap, float, liquidity, and exchange.
 
 Uses yfinance.Ticker.info for per-ticker market snapshot data with
 checkpoint/resume support to survive interruptions on large universes.
+When Yahoo refuses requests, the download pauses and asks for the refused
+tickers again at the end.
 """
 
 import dataclasses
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, List
 
 import pandas as pd
+from yfinance.exceptions import YFRateLimitError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -148,38 +152,81 @@ class UniverseAgent:
             except Exception:
                 _logger.warning("Could not load checkpoint — starting fresh")
 
-        remaining = [t for t in tickers if t not in processed]
-        _logger.info("%d tickers remaining after checkpoint", len(remaining))
+        # A queue: refused tickers go to its end and are asked again until all are answered or the time limit is reached.
+        queue = [t for t in tickers if t not in processed]
+        _logger.info("%d tickers remaining after checkpoint", len(queue))
 
-        chunk_size = self.config.ohlcv_chunk_size
-        n_chunks = (len(remaining) + chunk_size - 1) // chunk_size
+        began = time.monotonic()
+        asked, pauses, no_data = len(queue), 0, 0
+        while queue and time.monotonic() - began < self.config.universe_time_limit_s:
+            chunk, queue = queue[: self.config.ohlcv_chunk_size], queue[self.config.ohlcv_chunk_size :]
+            _logger.info("Fetching %d tickers, %d more to go", len(chunk), len(queue))
 
-        for i in range(0, len(remaining), chunk_size):
-            chunk = remaining[i : i + chunk_size]
-            chunk_num = i // chunk_size + 1
-            _logger.info("Chunk %d/%d — fetching %d tickers", chunk_num, n_chunks, len(chunk))
-
-            chunk_results = self._fetch_chunk(chunk)
-            processed.update({r["ticker"]: r for r in chunk_results})
+            rows, refused = self._fetch_chunk(chunk)
+            processed.update({r["ticker"]: r for r in rows})
+            no_data += len(chunk) - len(rows) - len(refused)
+            queue += refused
 
             try:
                 pd.DataFrame(list(processed.values())).to_csv(checkpoint_path, index=False)
             except Exception:
-                _logger.warning("Could not save checkpoint after chunk %d", chunk_num)
+                _logger.warning("Could not save checkpoint with %d tickers left", len(queue))
 
+            if refused:
+                pauses += 1
+                _logger.info("Yahoo refuses requests; pausing %.0f s, %d tickers left", self.config.yahoo_pause_s, len(queue))
+                time.sleep(self.config.yahoo_pause_s)
+
+        _logger.info(
+            "Yahoo snapshot: %d asked, %d without usable data, %d not answered; %d pause(s), %.0f min",
+            asked, no_data, len(queue), pauses, (time.monotonic() - began) / 60,
+        )
+        if queue:
+            _logger.warning(
+                "Time limit reached: %d of %d tickers are missing from today's universe because Yahoo refused requests (e.g. %s)",
+                len(queue), len(tickers), ", ".join(queue[:10]),
+            )
         return list(processed.values())
 
-    def _fetch_chunk(self, tickers: List[str]) -> List[dict]:
-        results: List[dict] = []
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            futures = {pool.submit(self._fetch_ticker_info, t): t for t in tickers}
-            for future in as_completed(futures):
-                result = future.result()
-                if result is not None:
-                    results.append(result)
-        return results
+    def _fetch_chunk(self, tickers: List[str]) -> tuple[List[dict], List[str]]:
+        """
+        Fetch one chunk in parallel.
 
-    def _fetch_ticker_info(self, ticker: str, max_retries: int = 3) -> dict | None:
+        Args:
+            tickers: Tickers of the chunk.
+
+        Returns:
+            The rows with usable data, and the tickers Yahoo refused or that were not asked after the first refusal.
+        """
+        rows: List[dict] = []
+        refused: List[str] = []
+        blocked = threading.Event()
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            futures = {pool.submit(self._fetch_ticker_info, t, blocked): t for t in tickers}
+            for future in as_completed(futures):
+                try:
+                    row = future.result()
+                except YFRateLimitError:
+                    refused.append(futures[future])
+                    continue
+                if row is not None:
+                    rows.append(row)
+        return rows, refused
+
+    def _fetch_ticker_info(self, ticker: str, blocked: threading.Event) -> dict | None:
+        """
+        Return the universe record of one ticker from the cache or from Yahoo.
+
+        Args:
+            ticker: Ticker symbol.
+            blocked: Set on the first refusal, so that the other workers stop asking.
+
+        Returns:
+            The record, or None if there is no usable data.
+
+        Raises:
+            YFRateLimitError: Yahoo refuses requests; ask again later.
+        """
         cache_meta = self._fundamentals_cache.find_latest_json(
             ticker, provider="yahoo", max_age_days=_FUNDAMENTALS_CACHE_TTL_DAYS
         )
@@ -188,28 +235,21 @@ class UniverseAgent:
             if cached:
                 return self._fundamentals_to_universe_record(ticker, cached)
 
-        for attempt in range(max_retries):
-            try:
-                f = self._downloader.get_fundamentals(ticker)
-                if f is None:
-                    return None
-                f_dict = dataclasses.asdict(f)
-                self._fundamentals_cache.write_json(ticker, "yahoo", f_dict)
-                return self._fundamentals_to_universe_record(ticker, f_dict)
-            except Exception as e:
-                err = str(e)
-                if "Too Many Requests" in err or "Rate limited" in err:
-                    delay = 2**attempt
-                    _logger.debug(
-                        "Rate limited on %s (attempt %d/%d), retrying in %ds", ticker, attempt + 1, max_retries, delay
-                    )
-                    time.sleep(delay)
-                else:
-                    _logger.debug("Failed to fetch info for %s: %s", ticker, e)
-                    return None
-
-        _logger.debug("Giving up on %s after %d attempts (rate limited)", ticker, max_retries)
-        return None
+        if blocked.is_set():
+            raise YFRateLimitError()
+        try:
+            f = self._downloader.get_fundamentals(ticker)
+            if f is None:
+                return None
+            f_dict = dataclasses.asdict(f)
+            self._fundamentals_cache.write_json(ticker, "yahoo", f_dict)
+            return self._fundamentals_to_universe_record(ticker, f_dict)
+        except Exception as e:
+            if isinstance(e, YFRateLimitError) or "Too Many Requests" in str(e):
+                blocked.set()
+                raise YFRateLimitError() from e
+            _logger.debug("Failed to fetch info for %s: %s", ticker, e)
+            return None
 
     def _fundamentals_to_universe_record(self, ticker: str, f: dict) -> dict | None:
         """Map a cached Fundamentals dict to the universe record format, applying equity/price filters."""

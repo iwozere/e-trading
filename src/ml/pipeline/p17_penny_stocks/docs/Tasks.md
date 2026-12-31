@@ -48,14 +48,16 @@
 ## Known Issues
 - Kestrel `k20_catalysts` never marks past events `passed` and has duplicate earnings rows (agent filters past
   dates itself).
-- ~3% of the universe is missing from the snapshot each run (Yahoo fetch failures / rate limits), including some
-  names that later produced signals.
+- Until 2026-12-31 up to 24% of the universe was missing from the snapshot on days when Yahoo refused requests (5,184 of
+  6,851 tickers on 2026-12-29), without a log message. The download now pauses and asks again; the log line
+  `Yahoo snapshot:` shows how many stayed unanswered. 2-5% have no usable data at Yahoo even on good days.
 - Replay is limited to tickers that passed the universe filters on each day (only those rows are saved).
 - Sample sizes are small (20 gated episodes over 6 months); treat the gate result as encouraging, not proven.
 
 ## Testing Requirements
 - [x] Unit tests for scoring (incl. extension gate and setup), technicals (incl. setup features), replay helpers,
   notification, catalyst, config, pipeline, backtest, strategy sim
+- [x] Tests for refused Yahoo requests in the universe download (`tests/test_universe_agent.py`)
 - [x] Tests for the OHLCV freshness rule (`tests/test_market_agent.py`)
 - [x] Tests for filings / Kestrel agents, watch email, filing signals (`test_filings_agent.py`,
   `test_kestrel_calendar_agent.py`, `test_notification_agent.py`, `test_scoring_agent.py`)

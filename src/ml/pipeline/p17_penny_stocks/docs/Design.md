@@ -22,7 +22,8 @@ UniverseAgent ─► MarketAgent ─► TechnicalAgent ─► ShortSqueezeAgent 
 ```
 
 ### Component Design
-- **UniverseAgent** - symbol universe → Yahoo fundamentals snapshot (1-day cache, checkpointed) → hard filters.
+- **UniverseAgent** - symbol universe → Yahoo fundamentals snapshot (1-day cache, checkpointed; pauses 60 s
+  when Yahoo refuses and asks again, at most 90 minutes) → hard filters.
 - **MarketAgent** - 90-day daily OHLCV (shared unified cache, batch download for misses) and fundamentals;
   `apply_survival_filter` drops names failing cash-runway / debt-to-cash hard stops.
 - **TechnicalAgent** - pure pandas/numpy indicators per candidate, fault-isolated per ticker.
