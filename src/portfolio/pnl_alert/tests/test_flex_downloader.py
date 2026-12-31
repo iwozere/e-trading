@@ -1,5 +1,6 @@
 """Unit tests for the IBKR Flex Web Service downloader."""
 
+import traceback
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -175,14 +176,62 @@ def test_download_flex_statement_raises_on_ibkr_error(monkeypatch: pytest.Monkey
         download_flex_statement("tok", "qid")
 
 
-def test_download_flex_statement_wraps_network_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _raise(*_args: object, **_kwargs: object) -> None:
-        raise requests.ConnectionError("boom")
+def _http_error(status: int) -> requests.HTTPError:
+    response = requests.Response()
+    response.status_code = status
+    return requests.HTTPError(f"HTTP {status}", response=response)
 
-    monkeypatch.setattr(flex_downloader.requests, "get", _raise)
 
-    with pytest.raises(FlexQueryError, match="boom"):
+def _queue_outcomes(outcomes: List[Any], monkeypatch: pytest.MonkeyPatch) -> List[float]:
+    """Patch requests.get to raise or return each outcome in order; return the list the sleeps are recorded in."""
+    sleeps: List[float] = []
+    calls = iter(outcomes)
+
+    def _fake_get(*_args: object, **_kwargs: object) -> _FakeResponse:
+        outcome = next(calls)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return _FakeResponse(outcome)
+
+    monkeypatch.setattr(flex_downloader.requests, "get", _fake_get)
+    monkeypatch.setattr(flex_downloader.time, "sleep", sleeps.append)
+    return sleeps
+
+
+@pytest.mark.parametrize("error", [requests.ConnectionError("dns"), requests.Timeout("slow"), _http_error(503)])
+def test_short_network_failures_are_retried_in_both_steps(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    sleeps = _queue_outcomes([error, _SEND_REQUEST_SUCCESS, error, error, _STATEMENT_SUCCESS], monkeypatch)
+
+    assert download_flex_statement("tok", "qid") == _STATEMENT_SUCCESS
+    assert sleeps == [10, 10, 30]
+
+
+def test_retries_stop_when_the_time_budget_is_used_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(flex_downloader, "_NETWORK_RETRY_BUDGET_SECONDS", 20)
+    sleeps = _queue_outcomes([requests.ConnectionError("dns")] * 2, monkeypatch)
+
+    with pytest.raises(FlexQueryError, match="dns"):
         download_flex_statement("tok", "qid")
+    assert sleeps == [10]
+
+
+def test_client_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _queue_outcomes([_http_error(403)], monkeypatch)
+
+    with pytest.raises(FlexQueryError, match="403"):
+        download_flex_statement("tok", "qid")
+    assert sleeps == []
+
+
+def test_lasting_network_failure_gives_up_without_leaking_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    token = "123456789012345678"
+    error = requests.ConnectionError(f"Max retries exceeded with url: /GetStatement?q=1&t={token}&v=3")
+    sleeps = _queue_outcomes([error] * 4, monkeypatch)
+
+    with pytest.raises(FlexQueryError, match="Max retries exceeded") as exc_info:
+        download_flex_statement(token, "qid")
+    assert sleeps == [10, 30, 60]
+    assert token not in "".join(traceback.format_exception(exc_info.value))
 
 
 def test_download_flex_statement_wraps_unparseable_response(monkeypatch: pytest.MonkeyPatch) -> None:

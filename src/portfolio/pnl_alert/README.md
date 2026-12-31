@@ -10,7 +10,8 @@ optionally topped up with same-day live broker positions.
 
 ## Features
 - Refreshes `Open_Positions.xml` daily from IBKR's Flex Web Service before
-  each run (`flex_downloader.py`), so the XML export is never stale
+  each run (`flex_downloader.py`), so the XML export is never stale; short
+  network failures are retried for up to two minutes
 - Pulls live positions (average cost) from IBKR via `IBKRBroker`, merged on
   top of the XML export (live wins on same symbol)
 - Disambiguates IBKR tickers that collide across exchanges (e.g. `GOLD` on

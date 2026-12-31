@@ -87,6 +87,10 @@ class SensitiveDataFilter(logging.Filter):
     # Handles base64 characters (+, /, =) that the key=value pattern misses.
     BEARER_PATTERN = re.compile(r"\b(Bearer|Basic|Token)\s+([A-Za-z0-9+/=._\-]{8,})", re.IGNORECASE)
 
+    # Short query-string names that carry a secret: IBKR Flex sends its token as "t", Google APIs use "key".
+    # Only matched right after "?" or "&", because the bare names are too common in ordinary text.
+    URL_PARAM_PATTERN = re.compile(r"([?&](?:t|key)=)[^&\s\"'<>)]+", re.IGNORECASE)
+
     def filter(self, record):
         if isinstance(record.msg, str):
             record.msg = self._mask_sensitive_data(record.msg)
@@ -145,6 +149,7 @@ class SensitiveDataFilter(logging.Filter):
 
         text = self.MASK_PATTERN.sub(mask_match, text)
         text = self.BEARER_PATTERN.sub(mask_bearer, text)
+        text = self.URL_PARAM_PATTERN.sub(r"\1[MASKED]", text)
         return text
 
 

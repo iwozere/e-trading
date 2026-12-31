@@ -28,6 +28,9 @@ _FLEX_VERSION = "3"
 _POLL_INTERVAL_SECONDS = 5
 _POLL_MAX_ATTEMPTS = 10  # ~50s total; IBKR statements are usually ready within a few seconds
 _REQUEST_TIMEOUT_SECONDS = 30
+_NETWORK_RETRY_DELAYS_SECONDS = (10, 30, 60)  # the Pi's DNS/route dropouts seen in December 2026 were short
+# For the whole download: the scheduler stops the job after 300 s, and it still has to run on the last saved file.
+_NETWORK_RETRY_BUDGET_SECONDS = 120
 _STATEMENT_IN_PROGRESS_ERROR_CODE = "1019"
 TOKEN_EXPIRED_ERROR_CODE = "1012"
 TOKEN_EXPIRED_TITLE = "IBKR Flex token expired — renew in Client Portal"
@@ -63,13 +66,43 @@ def _flex_error(step: str, error_code: str, error_message: str) -> FlexQueryErro
     return error_cls(f"{step} failed ({error_code}): {error_message}")
 
 
-def _send_request(token: str, query_id: str) -> Tuple[str, str]:
+def _get_with_retry(url: str, params: Dict[str, str], retry_until: float) -> requests.Response:
+    """
+    GET a Flex Web Service URL, retrying network errors, timeouts and HTTP 5xx.
+
+    Args:
+        url: Address to call.
+        params: Query parameters (they include the token, so they are never logged).
+        retry_until: `time.monotonic()` value after which no new attempt starts.
+
+    Returns:
+        The successful response.
+
+    Raises:
+        requests.RequestException: If the last attempt fails, or on any other HTTP error.
+    """
+    for delay in (*_NETWORK_RETRY_DELAYS_SECONDS, None):
+        try:
+            resp = requests.get(url, params=params, timeout=_REQUEST_TIMEOUT_SECONDS)
+            resp.raise_for_status()
+            return resp
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if (status is not None and status < 500) or delay is None or time.monotonic() + delay > retry_until:
+                raise
+            _logger.warning("Flex Web Service call failed (%s), next try in %d s", f"HTTP {status}" if status else type(exc).__name__, delay)
+            time.sleep(delay)
+    raise AssertionError("unreachable: the last attempt returns or raises")
+
+
+def _send_request(token: str, query_id: str, retry_until: float) -> Tuple[str, str]:
     """
     Kick off report generation.
 
     Args:
         token: Flex Web Service token.
         query_id: Flex Query id to run.
+        retry_until: See `_get_with_retry`.
 
     Returns:
         (reference_code, statement_url) to poll for the finished report.
@@ -77,12 +110,7 @@ def _send_request(token: str, query_id: str) -> Tuple[str, str]:
     Raises:
         FlexQueryError: If IBKR rejects the request (e.g. bad token/query id).
     """
-    resp = requests.get(
-        _SEND_REQUEST_URL,
-        params={"t": token, "q": query_id, "v": _FLEX_VERSION},
-        timeout=_REQUEST_TIMEOUT_SECONDS,
-    )
-    resp.raise_for_status()
+    resp = _get_with_retry(_SEND_REQUEST_URL, {"t": token, "q": query_id, "v": _FLEX_VERSION}, retry_until)
     root = ET.fromstring(resp.content)
 
     status = (root.findtext("Status") or "").strip()
@@ -99,7 +127,7 @@ def _send_request(token: str, query_id: str) -> Tuple[str, str]:
     return reference_code, statement_url
 
 
-def _get_statement(token: str, reference_code: str, statement_url: str) -> bytes:
+def _get_statement(token: str, reference_code: str, statement_url: str, retry_until: float) -> bytes:
     """
     Poll GetStatement until the report is ready.
 
@@ -107,6 +135,7 @@ def _get_statement(token: str, reference_code: str, statement_url: str) -> bytes
         token: Flex Web Service token.
         reference_code: Reference code returned by `_send_request`.
         statement_url: Statement URL returned by `_send_request`.
+        retry_until: See `_get_with_retry`.
 
     Returns:
         Raw XML bytes of the finished FlexQueryResponse report.
@@ -116,13 +145,7 @@ def _get_statement(token: str, reference_code: str, statement_url: str) -> bytes
             report never becomes ready within the retry budget.
     """
     for attempt in range(1, _POLL_MAX_ATTEMPTS + 1):
-        resp = requests.get(
-            statement_url,
-            params={"q": reference_code, "t": token, "v": _FLEX_VERSION},
-            timeout=_REQUEST_TIMEOUT_SECONDS,
-        )
-        resp.raise_for_status()
-
+        resp = _get_with_retry(statement_url, {"q": reference_code, "t": token, "v": _FLEX_VERSION}, retry_until)
         root = ET.fromstring(resp.content)
         if root.tag == "FlexQueryResponse":
             return resp.content
@@ -150,7 +173,7 @@ def download_flex_statement(token: str, query_id: str) -> bytes:
     Download any Flex Query report through the Flex Web Service.
 
     Runs the 2-step SendRequest / GetStatement flow for `query_id` and returns
-    the raw report XML. Used by both the "Open Positions" query (this module)
+    the raw report XML. Short network failures are retried (see `_get_with_retry`). Used by both the "Open Positions" query (this module)
     and the "My Trades" query (`src.portfolio.trade_ledger`).
 
     Args:
@@ -165,11 +188,14 @@ def download_flex_statement(token: str, query_id: str) -> bytes:
             or unparseable response — so callers only need to catch one type.
             An expired token raises the `FlexTokenExpiredError` subclass.
     """
+    retry_until = time.monotonic() + _NETWORK_RETRY_BUDGET_SECONDS
     try:
-        reference_code, statement_url = _send_request(token, query_id)
-        return _get_statement(token, reference_code, statement_url)
+        reference_code, statement_url = _send_request(token, query_id, retry_until)
+        return _get_statement(token, reference_code, statement_url, retry_until)
     except (requests.RequestException, ET.ParseError) as exc:
-        raise FlexQueryError(f"Flex Web Service request failed: {exc}") from exc
+        # The text of a requests error holds the full URL with the token. "from None" also keeps the original error,
+        # and with it the token, out of logged tracebacks.
+        raise FlexQueryError(f"Flex Web Service request failed: {str(exc).replace(token, '[MASKED]')}") from None
 
 
 def build_token_expired_message(recipient_id: int, channels: Sequence[str], source: str) -> Dict[str, Any]:
